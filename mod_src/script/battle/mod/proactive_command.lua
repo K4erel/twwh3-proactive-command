@@ -105,9 +105,10 @@ local DEFAULTS = {
     shelter_trigger = 60,             -- metres: a not yet fighting enemy that targets the unit is this close
     shelter_range = 100,              -- metres: search radius for an idle friendly melee unit
     shelter_retreat = 30,             -- metres, only used when speeds are unknown (0 = no retreat then)
-    shelter_shoot_time = 6,           -- without cover, retreat only if faster than the charger, far enough to
+    shelter_min_speed_ratio = 1.05,   -- run only if at least this much faster than the charger
+    shelter_shoot_time = 12,          -- without cover, retreat only if faster than the charger, far enough to
                                       -- get this many seconds of fire before it arrives
-    shelter_retreat_max = 120,        -- metres, longest retreat
+    shelter_retreat_max = 80,         -- metres, longest retreat
     stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
                                       -- but only while another (not routing) enemy is within ai_trigger_range;
                                       -- it then fights that one. With no such enemy it may chase the fleeing units.
@@ -1075,9 +1076,9 @@ local function shelter_missiles(snap)
                         local d = math.max(cd, 1)
                         local back
                         if vu > 0 and vc > 0 then
-                            if vu >= vc * 1.1 then
-                                back = (vc * (cfg.shelter_shoot_time or 6) - cd) / (1 - vc / vu)
-                                back = math.min(back, cfg.shelter_retreat_max or 120)
+                            if vu >= vc * (cfg.shelter_min_speed_ratio or 1.05) then
+                                back = (vc * (cfg.shelter_shoot_time or 12) - cd) / (1 - vc / vu)
+                                back = math.min(back, cfg.shelter_retreat_max or 80)
                                 if back < 8 then back = nil end   -- already enough time to shoot: stay
                             else
                                 how = "not faster than the charger (" .. string.format("%.1f vs %.1f", vu, vc) .. ")"
