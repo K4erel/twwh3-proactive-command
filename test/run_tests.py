@@ -575,17 +575,30 @@ def missile_unit_about_to_be_charged_shelters_behind_idle_melee_unit():
 
 
 @scenario
-def missile_unit_retreats_when_no_melee_unit_is_near():
+def missile_unit_runs_only_when_faster_than_the_charger():
     """
     write_config('engage_mode = "ai", reposition_missiles = false')
-    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
-    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45 })
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 8 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 15, speed = 6 })
     setup_done()
     e.target = hg; e.moving = true; e.idle = false
     M.advance(2)
     local ev
     for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
-    expect(ev and ev.z < -20, "pulled back away from the charger, got " .. tostring(ev and ev.z))
+    expect(ev and ev.z < -40, "faster than the charger: runs far enough to shoot, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
+def missile_unit_stays_when_the_charger_is_as_fast():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 8 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    for _, x in ipairs(M.events) do expect(not (x.kind == "restore_move" and x.by == "handgunners"), "slower than the charger: stays and shoots") end
     """
 
 

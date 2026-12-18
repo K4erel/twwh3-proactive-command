@@ -17,7 +17,8 @@
 
 - **Missile units about to be charged** (`shelter_missiles = true`): when a not yet fighting enemy targets a
   missile unit from `shelter_trigger` (60 m) or closer, the unit is moved behind an idle friendly melee unit
-  within `shelter_range` (100 m), or pulled back `shelter_retreat` (30 m) if there is none.
+  within `shelter_range` (100 m), or, if there is none and the unit is at least 10 % faster than the charger, pulled back far enough to get
+  `shelter_shoot_time` (6 s) of fire (at most `shelter_retreat_max`, 120 m). A unit that is not faster stays and shoots.
 
 ## v0.5.0
 

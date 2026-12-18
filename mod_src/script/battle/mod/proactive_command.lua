@@ -100,11 +100,14 @@ local DEFAULTS = {
     reposition_min_distance = 40,     -- metres
     reposition_wait = 3,              -- seconds without a target (and idle) before the unit is moved
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
-                                      -- friendly melee unit within shelter_range metres (or, if there is none,
-                                      -- pulled back shelter_retreat metres; 0 = no retreat)
+                                      -- friendly melee unit within shelter_range metres (or, if there is none
+                                      -- and the unit is faster than the charger, pulled back out of reach)
     shelter_trigger = 60,             -- metres: a not yet fighting enemy that targets the unit is this close
     shelter_range = 100,              -- metres: search radius for an idle friendly melee unit
-    shelter_retreat = 30,             -- metres
+    shelter_retreat = 30,             -- metres, only used when speeds are unknown (0 = no retreat then)
+    shelter_shoot_time = 6,           -- without cover, retreat only if faster than the charger, far enough to
+                                      -- get this many seconds of fire before it arrives
+    shelter_retreat_max = 120,        -- metres, longest retreat
     stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
                                       -- but only while another (not routing) enemy is within ai_trigger_range;
                                       -- it then fights that one. With no such enemy it may chase the fleeing units.
@@ -1065,11 +1068,27 @@ local function shelter_missiles(snap)
                             end
                         end
                     end
-                    local back = cfg.shelter_retreat or 30
-                    if not spot and back > 0 then
+                    if not spot then
+                        -- no cover: run away only if we are clearly faster than the charger, and far enough
+                        -- to get shelter_shoot_time seconds of fire before it arrives
+                        local vu, vc = u.fast_speed or 0, ch.fast_speed or 0
                         local d = math.max(cd, 1)
-                        spot = { x = u.x + (u.x - ch.x) / d * back, z = u.z + (u.z - ch.z) / d * back }
-                        scost, how = back, "pulled back"
+                        local back
+                        if vu > 0 and vc > 0 then
+                            if vu >= vc * 1.1 then
+                                back = (vc * (cfg.shelter_shoot_time or 6) - cd) / (1 - vc / vu)
+                                back = math.min(back, cfg.shelter_retreat_max or 120)
+                                if back < 8 then back = nil end   -- already enough time to shoot: stay
+                            else
+                                how = "not faster than the charger (" .. string.format("%.1f vs %.1f", vu, vc) .. ")"
+                            end
+                        elseif (cfg.shelter_retreat or 30) > 0 then
+                            back = cfg.shelter_retreat or 30      -- speeds unknown: fixed pull back
+                        end
+                        if back then
+                            spot = { x = u.x + (u.x - ch.x) / d * back, z = u.z + (u.z - ch.z) / d * back }
+                            scost, how = back, "ran back (faster than the charger)"
+                        end
                     end
                     st.shelter_at = S.now
                     if spot then
@@ -1088,7 +1107,8 @@ local function shelter_missiles(snap)
                             log(1, "SHELTER FAILED %s: %s", u.type, tostring(err))
                         end
                     else
-                        log(1, "SHELTER %s: %s charging from %d m, nowhere to go", u.type, ch.type, cd)
+                        log(1, "SHELTER %s: %s charging from %d m, staying and shooting%s", u.type, ch.type, cd,
+                            how and (" - " .. how) or "")
                     end
                 end
             end
