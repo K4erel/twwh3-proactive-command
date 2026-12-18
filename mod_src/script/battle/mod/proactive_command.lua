@@ -93,6 +93,12 @@ local DEFAULTS = {
     ai_defend_radius = 120,           -- metres, for ai_order = "defend"
     ai_trigger_range = 50,            -- metres: an idle unit is only handed to the game AI once a living enemy
                                       -- is this close (0 = old behaviour: any idle unit, wherever the enemy is)
+    reposition_missiles = true,       -- a missile unit with ammo that has an enemy within reposition_trigger metres
+                                      -- but no target (line of fire blocked) is moved to a spot from where it
+                                      -- can shoot, at least reposition_min_distance from every enemy
+    reposition_trigger = 75,          -- metres
+    reposition_min_distance = 40,     -- metres
+    reposition_wait = 3,              -- seconds without a target (and idle) before the unit is moved
     stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
                                       -- but only while another (not routing) enemy is within ai_trigger_range;
                                       -- it then fights that one. With no such enemy it may chase the fleeing units.
@@ -933,6 +939,88 @@ local function stop_chasing(snap)
     end
 end
 
+-- Missile units that cannot shoot (no target although an enemy is close, e.g. friends in the line of
+-- fire): move them to a nearby spot with a clear line, at least reposition_min_distance from all
+-- enemies and inside their own missile range of the nearest one.
+local function seg_dist(px, pz, ax, az, bx, bz)
+    local vx, vz = bx - ax, bz - az
+    local l2 = vx * vx + vz * vz
+    local t = l2 > 0 and ((px - ax) * vx + (pz - az) * vz) / l2 or 0
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    return dist_xz(px, pz, ax + vx * t, az + vz * t)
+end
+
+local function reposition_missiles(snap)
+    if cfg.reposition_missiles == false then return end
+    local trigger = cfg.reposition_trigger or 75
+    local mind = cfg.reposition_min_distance or 40
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            local st = unit_state(u.uid)
+            if role(u) == "missile" and u.has_ammo and (u.missile_range or 0) > mind + 15
+                and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+                and u.idle and not u.moving and not u.melee and not u.guard and not u.routing and not u.shattered
+                and not u.target_uid and not claimed_by_other_mod(u)
+                and st.idle_since and S.now - st.idle_since >= (cfg.reposition_wait or 3)
+                and S.now >= (st.next_issue or 0) and S.now - (st.reposition_at or -100) >= 10 then
+                local near, nd
+                for _, e in ipairs(snap.enemies) do
+                    if not e.routing and not e.shattered then
+                        local d = dist(u, e)
+                        if not nd or d < nd then near, nd = e, d end
+                    end
+                end
+                if near and nd <= trigger then
+                    local best, bcost
+                    local base = math.atan2(u.x - near.x, u.z - near.z)
+                    local rng = u.missile_range
+                    for _, dd in ipairs({ mind + 5, mind + 15, math.min(rng - 10, mind + 30) }) do
+                        for _, da in ipairs({ 0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5 }) do
+                            local a = base + da
+                            local cx, cz = near.x + math.sin(a) * dd, near.z + math.cos(a) * dd
+                            local ok = dd <= rng - 5
+                            if ok then
+                                for _, e in ipairs(snap.enemies) do
+                                    if not e.routing and not e.shattered and dist_xz(cx, cz, e.x, e.z) < mind then ok = false; break end
+                                end
+                            end
+                            if ok then
+                                for _, f in ipairs(pa.units) do
+                                    if f.uid ~= u.uid and not f.routing and seg_dist(f.x, f.z, cx, cz, near.x, near.z) < 8
+                                        and dist_xz(f.x, f.z, cx, cz) > 6 then ok = false; break end
+                                end
+                            end
+                            if ok then
+                                local cost = dist_xz(cx, cz, u.x, u.z)
+                                if not bcost or cost < bcost then best, bcost = { x = cx, z = cz }, cost end
+                            end
+                        end
+                    end
+                    st.reposition_at = S.now
+                    if best and bcost > 6 then
+                        local ok, err = pcall(function()
+                            local uc = get_uc(u, st)
+                            local y = try(function() return u.unit:position():get_y() end) or 0
+                            uc:goto_location_angle_width(vec(best.x, y, best.z), try(u.unit.ordered_bearing, u.unit) or 0,
+                                try(u.unit.ordered_width, u.unit) or 20, false)
+                        end)
+                        st.engaged_at = S.now
+                        st.next_issue = S.now + 3
+                        if ok then
+                            schedule_release(st, 1)
+                            log(1, "REPOSITION %s: no target, enemy %d m away -> moved %d m to shoot", u.type, nd, bcost)
+                        else
+                            log(1, "REPOSITION FAILED %s: %s", u.type, tostring(err))
+                        end
+                    else
+                        log(1, "REPOSITION %s: no better spot found (enemy %d m away)", u.type, nd)
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function run_ai_engagement(snap)
     local n = 0
     local range = cfg.ai_trigger_range or 0
@@ -983,6 +1071,7 @@ local function run_engagement(snap)
     if cfg.engage_mode == "ai" then
         ai_manage(snap)
         stop_chasing(snap)
+        reposition_missiles(snap)
         run_ai_engagement(snap)
         return
     end

@@ -523,6 +523,40 @@ def ai_mode_lets_units_chase_when_no_other_enemy_is_near():
 
 
 @scenario
+def missile_unit_without_line_of_fire_is_repositioned():
+    """
+    write_config('engage_mode = "ai"')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    M.add_unit(P, { name = "wall", type = "wh_main_emp_inf_swordsmen", x = 0, z = 25 })
+    M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 60 })
+    setup_done()
+    M.advance(8)
+    local ev
+    for _, e in ipairs(M.events) do if e.kind == "restore_move" and e.by == "handgunners" then ev = e end end
+    expect(ev, "a missile unit with an enemy at 60 m and no target is moved")
+    if ev then
+        local d = math.sqrt((ev.x - 0) ^ 2 + (ev.z - 60) ^ 2)
+        expect(d >= 40, "the new spot is at least 40 m from the enemy, got " .. d)
+        expect(d <= 145, "and inside missile range, got " .. d)
+    end
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("REPOSITION", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def missile_unit_with_a_target_or_far_enemy_is_not_moved():
+    """
+    write_config('engage_mode = "ai"')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 200 })
+    setup_done()
+    M.advance(8)
+    for _, ev in ipairs(M.events) do expect(not (ev.kind == "restore_move" and ev.by == "handgunners"), "enemy beyond 75 m: no move") end
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')

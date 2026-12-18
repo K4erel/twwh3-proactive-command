@@ -10,6 +10,11 @@
   stopped and handed back, but only if another, not routing, enemy is within `ai_trigger_range`; it then
   fights that one. With no such enemy it is left alone and may chase the fleeing units.
 
+- **Missile units get a clear line of fire** (`reposition_missiles = true`): an idle missile unit with ammo
+  and no target, with an enemy within `reposition_trigger` (75 m) for `reposition_wait` (3 s), is moved to a
+  nearby spot where no friendly unit stands in the line of fire, at least `reposition_min_distance` (40 m)
+  from every enemy and inside its missile range.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the
