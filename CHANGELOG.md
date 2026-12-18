@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Melee trigger at 50 m** (`ai_trigger_range = 50`): an idle unit is only handed to the game AI
+  once a living enemy is within that distance (it then waits `idle_delay_under_attack`, 1.5 s, instead
+  of `idle_delay`). Set it to 0 for the old behaviour.
+- **No pursuit of routing units while other enemies are near** (`stop_chasing = true`): a unit that has
+  just fought (within `stop_chasing_window` = 4 s of its last melee) and runs after a routing enemy is
+  stopped and handed back, but only if another, not routing, enemy is within `ai_trigger_range`; it then
+  fights that one. With no such enemy it is left alone and may chase the fleeing units.
+
+- **Missile units get a clear line of fire** (`reposition_missiles = true`): an idle missile unit with ammo
+  and no target, with an enemy within `reposition_trigger` (75 m) for `reposition_wait` (3 s), is moved to a
+  nearby spot where no friendly unit stands in the line of fire, at least `reposition_min_distance` (40 m)
+  from every enemy and inside its missile range.
+
+- **Missile units about to be charged** (`shelter_missiles = true`): when a not yet fighting enemy targets a
+  missile unit from `shelter_trigger` (60 m) or closer, the unit is moved behind an idle friendly melee unit
+  within `shelter_range` (100 m), or, if there is none and the unit is at least 25 % faster than the charger (`shelter_min_speed_ratio`), pulled back far enough to get
+  `shelter_shoot_time` (12 s) of fire before it arrives (at most `shelter_retreat_max`, 80 m). A unit that is not faster stays and shoots.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the
