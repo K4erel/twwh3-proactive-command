@@ -105,7 +105,7 @@ local DEFAULTS = {
     shelter_trigger = 60,             -- metres: a not yet fighting enemy that targets the unit is this close
     shelter_range = 100,              -- metres: search radius for an idle friendly melee unit
     shelter_retreat = 30,             -- metres, only used when speeds are unknown (0 = no retreat then)
-    shelter_min_speed_ratio = 1.05,   -- run only if at least this much faster than the charger
+    shelter_min_speed_ratio = 1.25,   -- run only if at least this much faster than the charger
     shelter_shoot_time = 12,          -- without cover, retreat only if faster than the charger, far enough to
                                       -- get this many seconds of fire before it arrives
     shelter_retreat_max = 80,         -- metres, longest retreat
@@ -1076,7 +1076,7 @@ local function shelter_missiles(snap)
                         local d = math.max(cd, 1)
                         local back
                         if vu > 0 and vc > 0 then
-                            if vu >= vc * (cfg.shelter_min_speed_ratio or 1.05) then
+                            if vu >= vc * (cfg.shelter_min_speed_ratio or 1.25) then
                                 back = (vc * (cfg.shelter_shoot_time or 12) - cd) / (1 - vc / vu)
                                 back = math.min(back, cfg.shelter_retreat_max or 80)
                                 if back < 8 then back = nil end   -- already enough time to shoot: stay
@@ -1091,8 +1091,8 @@ local function shelter_missiles(snap)
                             scost, how = back, "ran back (faster than the charger)"
                         end
                     end
-                    st.shelter_at = S.now
                     if spot then
+                        st.shelter_at = S.now
                         local ok, err = pcall(function()
                             local uc = get_uc(u, st)
                             local y = try(function() return u.unit:position():get_y() end) or 0
@@ -1107,7 +1107,9 @@ local function shelter_missiles(snap)
                         else
                             log(1, "SHELTER FAILED %s: %s", u.type, tostring(err))
                         end
-                    else
+                    elseif S.now - (st.shelter_log_at or -100) >= 8 then
+                        -- no order: it is checked again every tick, so the decision follows the charge
+                        st.shelter_log_at = S.now
                         log(1, "SHELTER %s: %s charging from %d m, staying and shooting%s", u.type, ch.type, cd,
                             how and (" - " .. how) or "")
                     end
