@@ -15,6 +15,10 @@
   nearby spot where no friendly unit stands in the line of fire, at least `reposition_min_distance` (40 m)
   from every enemy and inside its missile range.
 
+- **Missile units about to be charged** (`shelter_missiles = true`): when a not yet fighting enemy targets a
+  missile unit from `shelter_trigger` (60 m) or closer, the unit is moved behind an idle friendly melee unit
+  within `shelter_range` (100 m), or pulled back `shelter_retreat` (30 m) if there is none.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the

@@ -99,6 +99,12 @@ local DEFAULTS = {
     reposition_trigger = 75,          -- metres
     reposition_min_distance = 40,     -- metres
     reposition_wait = 3,              -- seconds without a target (and idle) before the unit is moved
+    shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
+                                      -- friendly melee unit within shelter_range metres (or, if there is none,
+                                      -- pulled back shelter_retreat metres; 0 = no retreat)
+    shelter_trigger = 60,             -- metres: a not yet fighting enemy that targets the unit is this close
+    shelter_range = 100,              -- metres: search radius for an idle friendly melee unit
+    shelter_retreat = 30,             -- metres
     stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
                                       -- but only while another (not routing) enemy is within ai_trigger_range;
                                       -- it then fights that one. With no such enemy it may chase the fleeing units.
@@ -1021,6 +1027,75 @@ local function reposition_missiles(snap)
     end
 end
 
+-- A missile unit that an enemy is about to charge steps back behind an idle friendly melee unit
+-- (which the game AI then takes on as soon as the enemy is within ai_trigger_range of it), or,
+-- without one, pulls back a little.
+local function shelter_missiles(snap)
+    if cfg.shelter_missiles == false then return end
+    local trigger = cfg.shelter_trigger or 60
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            local st = unit_state(u.uid)
+            if role(u) == "missile" and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+                and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
+                and not claimed_by_other_mod(u)
+                and S.now >= (st.next_issue or 0) and S.now - (st.shelter_at or -100) >= 10 then
+                local ch, cd
+                for _, e in ipairs(snap.enemies) do
+                    if e.target_uid == u.uid and not e.melee and not e.routing and not e.shattered then
+                        local d = dist(u, e)
+                        if d <= trigger and (not cd or d < cd) then ch, cd = e, d end
+                    end
+                end
+                if ch then
+                    local spot, scost, how
+                    for _, f in ipairs(pa.units) do
+                        local fr = role(f)
+                        if f.uid ~= u.uid and f.idle and not f.moving and not f.melee and not f.routing and not f.shattered
+                            and (fr == "infantry" or fr == "anti_large" or fr == "cavalry" or fr == "monster")
+                            and dist(u, f) <= (cfg.shelter_range or 100) then
+                            local d = dist_xz(f.x, f.z, ch.x, ch.z)
+                            if d > 1 then
+                                local sx = f.x + (f.x - ch.x) / d * 12
+                                local sz = f.z + (f.z - ch.z) / d * 12
+                                local cost = dist_xz(sx, sz, u.x, u.z)
+                                if dist_xz(sx, sz, ch.x, ch.z) > cd and (not scost or cost < scost) then
+                                    spot, scost, how = { x = sx, z = sz }, cost, "behind " .. f.type
+                                end
+                            end
+                        end
+                    end
+                    local back = cfg.shelter_retreat or 30
+                    if not spot and back > 0 then
+                        local d = math.max(cd, 1)
+                        spot = { x = u.x + (u.x - ch.x) / d * back, z = u.z + (u.z - ch.z) / d * back }
+                        scost, how = back, "pulled back"
+                    end
+                    st.shelter_at = S.now
+                    if spot then
+                        local ok, err = pcall(function()
+                            local uc = get_uc(u, st)
+                            local y = try(function() return u.unit:position():get_y() end) or 0
+                            uc:goto_location_angle_width(vec(spot.x, y, spot.z), try(u.unit.ordered_bearing, u.unit) or 0,
+                                try(u.unit.ordered_width, u.unit) or 20, true)
+                        end)
+                        st.engaged_at = S.now
+                        st.next_issue = S.now + 3
+                        if ok then
+                            schedule_release(st, 1)
+                            log(1, "SHELTER %s: %s charging from %d m -> %s (%d m)", u.type, ch.type, cd, how, scost)
+                        else
+                            log(1, "SHELTER FAILED %s: %s", u.type, tostring(err))
+                        end
+                    else
+                        log(1, "SHELTER %s: %s charging from %d m, nowhere to go", u.type, ch.type, cd)
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function run_ai_engagement(snap)
     local n = 0
     local range = cfg.ai_trigger_range or 0
@@ -1071,6 +1146,7 @@ local function run_engagement(snap)
     if cfg.engage_mode == "ai" then
         ai_manage(snap)
         stop_chasing(snap)
+        shelter_missiles(snap)
         reposition_missiles(snap)
         run_ai_engagement(snap)
         return

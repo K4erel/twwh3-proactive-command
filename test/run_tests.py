@@ -557,6 +557,39 @@ def missile_unit_with_a_target_or_far_enemy_is_not_moved():
 
 
 @scenario
+def missile_unit_about_to_be_charged_shelters_behind_idle_melee_unit():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    M.add_unit(P, { name = "guard_dog", type = "wh_main_emp_inf_swordsmen", x = 0, z = -50 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -50, "the shooters go behind the idle melee unit, got " .. tostring(ev and ev.z))
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("SHELTER", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def missile_unit_retreats_when_no_melee_unit_is_near():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -20, "pulled back away from the charger, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')
