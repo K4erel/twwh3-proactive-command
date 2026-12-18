@@ -91,6 +91,8 @@ local DEFAULTS = {
                                       -- with threats near it (retaliation)
                                       -- "attack": the AI attacks the nearest visible enemy
     ai_defend_radius = 120,           -- metres, for ai_order = "defend"
+    ai_trigger_range = 100,           -- metres: an idle unit is only handed to the game AI once a living enemy
+                                      -- is this close (0 = old behaviour: any idle unit, wherever the enemy is)
     ai_hold_seconds = 15,             -- hand the unit back to you after this long without a fight
     ai_release_after_melee = 3,       -- ...or this many seconds after it is locked in melee (it keeps fighting;
                                       -- the AI has done its job and you can command the unit again)
@@ -768,7 +770,7 @@ local function engage_score(f, fr, e, ctx, snap)
     return score, table.concat(tags, ",")
 end
 
-local function is_free(u, st)
+local function is_free(u, st, fast)
     if st.ai or HOLDS[u.uid] then return false end
     -- Only units that are idle (no order at all) ever get an automatic order. A unit that is
     -- moving, fighting or carrying out any order is never touched.
@@ -778,7 +780,7 @@ local function is_free(u, st)
     if S.now - (st.engaged_at or -100) < 3 then return false end
     -- it must have been idle for a while (the player may have just stopped it on purpose);
     -- units that are being shot at or charged don't wait as long
-    local need = (u.under_fire or u.charged_at) and (cfg.idle_delay_under_attack or 1.5) or (cfg.idle_delay or 5)
+    local need = (u.under_fire or u.charged_at or fast) and (cfg.idle_delay_under_attack or 1.5) or (cfg.idle_delay or 5)
     if S.now - (st.idle_since or S.now) < need then return false end
     return true
 end
@@ -884,17 +886,28 @@ local function ai_manage(snap)
     end
 end
 
+-- is a living enemy within `range` metres of the unit?
+local function enemy_within(snap, u, range)
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered and dist(u, e) <= range then return true end
+    end
+    return false
+end
+
 local function run_ai_engagement(snap)
     local n = 0
+    local range = cfg.ai_trigger_range or 0
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
             local r = role(u)
             local why
+            local near = range > 0 and enemy_within(snap, u, range)
             if unit_mode(u, st) == "off" then why = "mode off"
             elseif claimed_by_other_mod(u) then why = "script/AI controlled"
             elseif st.ai then why = "with the game AI"
-            elseif not is_free(u, st) then
+            elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
+            elseif not is_free(u, st, range > 0) then
                 if not u.idle then why = "not idle"
                 elseif u.melee then why = "in melee"
                 elseif u.moving then why = "moving"

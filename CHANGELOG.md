@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Melee trigger at 100 m** (`ai_trigger_range = 100`): an idle unit is only handed to the game AI
+  once a living enemy is within that distance (it then waits `idle_delay_under_attack`, 1.5 s, instead
+  of `idle_delay`). Set it to 0 for the old behaviour.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the

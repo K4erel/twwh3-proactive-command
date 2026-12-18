@@ -469,6 +469,21 @@ def ai_mode_hands_idle_units_to_the_game_ai():
 
 
 @scenario
+def ai_mode_waits_for_enemy_within_trigger_range():
+    """
+    write_config('engage_mode = "ai", ai_trigger_range = 100')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 250 })
+    setup_done()
+    M.advance(4)
+    expect(#M.ai_events("ai_add", "swordsmen") == 0, "no hand-over while the enemy is further than 100 m")
+    e.z = 90
+    M.advance(4)
+    expect(#M.ai_events("ai_add", "swordsmen") == 1, "handed to the game AI once the enemy is within 100 m")
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5')
