@@ -445,7 +445,7 @@ def engage_prefers_near_targets():
 @scenario
 def ai_mode_hands_idle_units_to_the_game_ai():
     """
-    write_config('engage_mode = "ai", ai_hold_seconds = 10')
+    write_config('engage_mode = "ai", ai_hold_seconds = 10, ai_trigger_range = 100')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
     local busy = M.add_unit(P, { name = "busy", type = "wh_main_emp_inf_swordsmen", x = 40, z = 0, idle = false, moving = true })
     local kf = M.add_unit(P, { name = "karl", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = -40, z = 0 })
@@ -471,22 +471,42 @@ def ai_mode_hands_idle_units_to_the_game_ai():
 @scenario
 def ai_mode_waits_for_enemy_within_trigger_range():
     """
-    write_config('engage_mode = "ai", ai_trigger_range = 100')
+    write_config('engage_mode = "ai", ai_trigger_range = 50')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
     local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 250 })
     setup_done()
     M.advance(4)
-    expect(#M.ai_events("ai_add", "swordsmen") == 0, "no hand-over while the enemy is further than 100 m")
-    e.z = 90
+    expect(#M.ai_events("ai_add", "swordsmen") == 0, "no hand-over while the enemy is further than 50 m")
+    e.z = 45
     M.advance(4)
-    expect(#M.ai_events("ai_add", "swordsmen") == 1, "handed to the game AI once the enemy is within 100 m")
+    expect(#M.ai_events("ai_add", "swordsmen") == 1, "handed to the game AI once the enemy is within 50 m")
+    """
+
+
+@scenario
+def ai_mode_stops_chasing_routing_enemies():
+    """
+    write_config('engage_mode = "ai"')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0, melee = true, idle = false })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 8, melee = true })
+    setup_done()
+    M.advance(2)
+    e.routing = true; e.melee = false
+    sw.melee = false; sw.moving = true; sw.idle = false; sw.target = e
+    M.advance(2)
+    local stopped = false
+    for _, ev in ipairs(M.events) do if ev.kind == "restore_move" and ev.by == "swordsmen" then stopped = true end end
+    expect(stopped, "a unit chasing a routing enemy is stopped")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("STOP CHASE", 1, true), "the log shows the stop")
+    expect(not log:find("ERROR", 1, true), "no errors: " .. log)
     """
 
 
 @scenario
 def ai_mode_attack_order_and_melee_hold():
     """
-    write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5')
+    write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
     M.add_unit(E, { name = "near", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 60 })
     M.add_unit(E, { name = "far", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 300 })

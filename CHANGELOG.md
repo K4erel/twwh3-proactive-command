@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- **Melee trigger at 100 m** (`ai_trigger_range = 100`): an idle unit is only handed to the game AI
+- **Melee trigger at 50 m** (`ai_trigger_range = 50`): an idle unit is only handed to the game AI
   once a living enemy is within that distance (it then waits `idle_delay_under_attack`, 1.5 s, instead
   of `idle_delay`). Set it to 0 for the old behaviour.
+- **No pursuit of routing units** (`stop_chasing = true`): a unit that has just fought (within
+  `stop_chasing_window` = 10 s of its last melee) and runs after a routing enemy is stopped and handed
+  back; it then picks a new enemy within `ai_trigger_range` like any idle unit.
 
 ## v0.5.0
 

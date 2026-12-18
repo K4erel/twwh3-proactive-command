@@ -91,8 +91,12 @@ local DEFAULTS = {
                                       -- with threats near it (retaliation)
                                       -- "attack": the AI attacks the nearest visible enemy
     ai_defend_radius = 120,           -- metres, for ai_order = "defend"
-    ai_trigger_range = 100,           -- metres: an idle unit is only handed to the game AI once a living enemy
+    ai_trigger_range = 50,            -- metres: an idle unit is only handed to the game AI once a living enemy
                                       -- is this close (0 = old behaviour: any idle unit, wherever the enemy is)
+    stop_chasing = true,              -- a unit that has just fought and is now running after a routing enemy
+                                      -- is stopped; it then looks for a new enemy within ai_trigger_range
+    stop_chasing_window = 10,         -- ...only within this many seconds after its last melee, so your own
+                                      -- later orders (e.g. attack the enemy general) are respected
     ai_hold_seconds = 15,             -- hand the unit back to you after this long without a fight
     ai_release_after_melee = 3,       -- ...or this many seconds after it is locked in melee (it keeps fighting;
                                       -- the AI has done its job and you can command the unit again)
@@ -894,6 +898,39 @@ local function enemy_within(snap, u, range)
     return false
 end
 
+-- A unit that won its fight keeps running after the routing enemy (engine default). Stop it
+-- (move order to its own spot, then hand it back); it is idle afterwards and can pick a new
+-- enemy within ai_trigger_range like any idle unit.
+local function stop_chasing(snap)
+    if cfg.stop_chasing == false then return end
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            local st = unit_state(u.uid)
+            if u.melee then st.melee_seen = S.now end
+            local t = u.target_uid and snap.by_uid[u.target_uid]
+            if st.melee_seen and S.now - st.melee_seen <= (cfg.stop_chasing_window or 10)
+                and u.moving and not u.melee and not u.guard and unit_mode(u, st) ~= "off"
+                and HOLDS[u.uid] ~= "cast" and t and t.side == "enemy" and (t.routing or t.shattered) then
+                if st.ai then ai_release(u, st, "chasing a routing enemy") end
+                local ok, err = pcall(function()
+                    local uc = get_uc(u, st)
+                    uc:goto_location_angle_width(ai_position(u), try(u.unit.ordered_bearing, u.unit) or 0,
+                        try(u.unit.ordered_width, u.unit) or 20, false)
+                end)
+                st.melee_seen = nil
+                st.engaged_at = S.now
+                st.next_issue = S.now + 2
+                if ok then
+                    schedule_release(st, 1)
+                    log(1, "STOP CHASE %s: stopped, no pursuit of routing units", u.type)
+                else
+                    log(1, "STOP CHASE FAILED %s: %s", u.type, tostring(err))
+                end
+            end
+        end
+    end
+end
+
 local function run_ai_engagement(snap)
     local n = 0
     local range = cfg.ai_trigger_range or 0
@@ -943,6 +980,7 @@ local function run_engagement(snap)
     if S.now < (cfg.start_grace_seconds or 0) then return end   -- grace period after the battle starts
     if cfg.engage_mode == "ai" then
         ai_manage(snap)
+        stop_chasing(snap)
         run_ai_engagement(snap)
         return
     end
