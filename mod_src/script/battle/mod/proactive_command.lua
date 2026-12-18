@@ -93,10 +93,11 @@ local DEFAULTS = {
     ai_defend_radius = 120,           -- metres, for ai_order = "defend"
     ai_trigger_range = 50,            -- metres: an idle unit is only handed to the game AI once a living enemy
                                       -- is this close (0 = old behaviour: any idle unit, wherever the enemy is)
-    stop_chasing = true,              -- a unit that has just fought and is now running after a routing enemy
-                                      -- is stopped; it then looks for a new enemy within ai_trigger_range
-    stop_chasing_window = 10,         -- ...only within this many seconds after its last melee, so your own
-                                      -- later orders (e.g. attack the enemy general) are respected
+    stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
+                                      -- but only while another (not routing) enemy is within ai_trigger_range;
+                                      -- it then fights that one. With no such enemy it may chase the fleeing units.
+    stop_chasing_window = 4,          -- ...only within this many seconds after its last melee, so your own
+                                      -- later orders are respected
     ai_hold_seconds = 15,             -- hand the unit back to you after this long without a fight
     ai_release_after_melee = 3,       -- ...or this many seconds after it is locked in melee (it keeps fighting;
                                       -- the AI has done its job and you can command the unit again)
@@ -908,9 +909,10 @@ local function stop_chasing(snap)
             local st = unit_state(u.uid)
             if u.melee then st.melee_seen = S.now end
             local t = u.target_uid and snap.by_uid[u.target_uid]
-            if st.melee_seen and S.now - st.melee_seen <= (cfg.stop_chasing_window or 10)
+            if st.melee_seen and S.now - st.melee_seen <= (cfg.stop_chasing_window or 4)
                 and u.moving and not u.melee and not u.guard and unit_mode(u, st) ~= "off"
-                and HOLDS[u.uid] ~= "cast" and t and t.side == "enemy" and (t.routing or t.shattered) then
+                and HOLDS[u.uid] ~= "cast" and t and t.side == "enemy" and (t.routing or t.shattered)
+                and enemy_within(snap, u, (cfg.ai_trigger_range or 0) > 0 and cfg.ai_trigger_range or 50) then
                 if st.ai then ai_release(u, st, "chasing a routing enemy") end
                 local ok, err = pcall(function()
                     local uc = get_uc(u, st)

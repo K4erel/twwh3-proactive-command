@@ -489,6 +489,7 @@ def ai_mode_stops_chasing_routing_enemies():
     write_config('engage_mode = "ai"')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0, melee = true, idle = false })
     local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 8, melee = true })
+    local fresh = M.add_unit(E, { name = "fresh", type = "wh3_main_kho_inf_chaos_warriors_0", x = 30, z = 20 })
     setup_done()
     M.advance(2)
     e.routing = true; e.melee = false
@@ -496,10 +497,28 @@ def ai_mode_stops_chasing_routing_enemies():
     M.advance(2)
     local stopped = false
     for _, ev in ipairs(M.events) do if ev.kind == "restore_move" and ev.by == "swordsmen" then stopped = true end end
-    expect(stopped, "a unit chasing a routing enemy is stopped")
+    expect(stopped, "a unit chasing a routing enemy is stopped while another enemy is near")
     local log = io.open("proactive_command_log.txt"):read("*a")
     expect(log:find("STOP CHASE", 1, true), "the log shows the stop")
     expect(not log:find("ERROR", 1, true), "no errors: " .. log)
+    """
+
+
+@scenario
+def ai_mode_lets_units_chase_when_no_other_enemy_is_near():
+    """
+    write_config('engage_mode = "ai"')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0, melee = true, idle = false })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 8, melee = true })
+    M.add_unit(E, { name = "far", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 300 })
+    setup_done()
+    M.advance(2)
+    e.routing = true; e.melee = false
+    sw.melee = false; sw.moving = true; sw.idle = false; sw.target = e
+    M.advance(2)
+    local stopped = false
+    for _, ev in ipairs(M.events) do if ev.kind == "restore_move" and ev.by == "swordsmen" then stopped = true end end
+    expect(not stopped, "with no other enemy within 50 m the chase of the fleeing unit is left alone")
     """
 
 
