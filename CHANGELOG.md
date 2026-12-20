@@ -20,6 +20,10 @@
   within `shelter_range` (100 m), or, if there is none and the unit is at least 25 % faster than the charger (`shelter_min_speed_ratio`), pulled back far enough to get
   `shelter_shoot_time` (12 s) of fire before it arrives (at most `shelter_retreat_max`, 80 m). A unit that is not faster stays and shoots.
 
+- **Cavalry covers shooters that cannot outrun a charge** (`shelter_cavalry_range = 30`): an idle friendly
+  cavalry unit within that distance charges the charging unit, and the missile unit steps back
+  `shelter_backstep` (30 m) to be able to shoot again.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the

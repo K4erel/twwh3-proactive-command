@@ -603,6 +603,24 @@ def missile_unit_stays_when_the_charger_is_as_fast():
 
 
 @scenario
+def idle_cavalry_charges_the_charger_of_a_missile_unit():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    M.add_unit(P, { name = "knights", type = "wh_main_emp_cav_reiksguard", x = 24, z = -8 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5.5 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local a = M.attacks("knights")
+    expect(#a == 1 and a[1].target == "charger", "the idle cavalry charges the unit that charges the shooters")
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -25, "and the shooters step back from the charge, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')

@@ -108,6 +108,10 @@ local DEFAULTS = {
     shelter_min_speed_ratio = 1.25,   -- run only if at least this much faster than the charger
     shelter_shoot_time = 12,          -- without cover, retreat only if faster than the charger, far enough to
                                       -- get this many seconds of fire before it arrives
+    shelter_cavalry_range = 30,       -- metres: when the missile unit cannot outrun the charger, an idle friendly
+                                      -- cavalry unit this close charges the charger and the missile unit steps
+                                      -- back shelter_backstep metres (0 = switch this off)
+    shelter_backstep = 30,            -- metres
     shelter_retreat_max = 80,         -- metres, longest retreat
     stop_chasing = true,              -- a unit that has just fought and runs after a routing enemy is stopped,
                                       -- but only while another (not routing) enemy is within ai_trigger_range;
@@ -1057,7 +1061,9 @@ local function shelter_missiles(snap)
                         local fr = role(f)
                         if f.uid ~= u.uid and f.idle and not f.moving and not f.melee and not f.routing and not f.shattered
                             and (fr == "infantry" or fr == "anti_large" or fr == "cavalry" or fr == "monster")
-                            and dist(u, f) <= (cfg.shelter_range or 100) then
+                            and dist(u, f) <= (cfg.shelter_range or 100)
+                            -- idle cavalry that close is used to charge the charger instead (see below)
+                            and not (fr == "cavalry" and dist(u, f) <= (cfg.shelter_cavalry_range or 30)) then
                             local d = dist_xz(f.x, f.z, ch.x, ch.z)
                             if d > 1 then
                                 local sx = f.x + (f.x - ch.x) / d * 12
@@ -1089,6 +1095,40 @@ local function shelter_missiles(snap)
                         if back then
                             spot = { x = u.x + (u.x - ch.x) / d * back, z = u.z + (u.z - ch.z) / d * back }
                             scost, how = back, "ran back (faster than the charger)"
+                        end
+                    end
+                    if not spot and how and how:find("not faster", 1, true) and (cfg.shelter_cavalry_range or 30) > 0 then
+                        -- cannot outrun it: idle cavalry nearby charges the charger, we step back and shoot
+                        local cav, cavd
+                        for _, f in ipairs(pa.units) do
+                            if f.uid ~= u.uid and role(f) == "cavalry" and f.idle and not f.moving and not f.melee
+                                and not f.routing and not f.shattered and not f.guard and (f.hp_frac or 1) >= (cfg.min_hp_to_engage or 0.25) then
+                                local fst = unit_state(f.uid)
+                                local fd = dist(u, f)
+                                if fd <= (cfg.shelter_cavalry_range or 30) and not fst.ai and not HOLDS[f.uid]
+                                    and unit_mode(f, fst) ~= "off" and not claimed_by_other_mod(f)
+                                    and S.now >= (fst.next_issue or 0) and (not cavd or fd < cavd) then
+                                    cav, cavd = f, fd
+                                end
+                            end
+                        end
+                        if cav then
+                            local cst = unit_state(cav.uid)
+                            local ok, err = pcall(function() get_uc(cav, cst):attack_unit(ch.unit, true, true) end)
+                            if ok then
+                                cst.engaged_at = S.now
+                                cst.next_issue = S.now + 3
+                                schedule_release(cst, cfg.release_delay or 1.5)
+                                local d = math.max(cd, 1)
+                                local back = cfg.shelter_backstep or 30
+                                if back > 0 then
+                                    spot = { x = u.x + (u.x - ch.x) / d * back, z = u.z + (u.z - ch.z) / d * back }
+                                    scost, how = back, "stepped back, " .. cav.type .. " charges the charger"
+                                end
+                                log(1, "SHELTER CAVALRY %s charges %s (it is charging %s)", cav.type, ch.type, u.type)
+                            else
+                                log(1, "SHELTER CAVALRY FAILED %s: %s", cav.type, tostring(err))
+                            end
                         end
                     end
                     if spot then
