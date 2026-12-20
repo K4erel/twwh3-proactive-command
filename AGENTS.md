@@ -73,6 +73,7 @@ WH3 Lua is **5.1** (no `goto`, no `//`).
 
 ## Sandbox rules learned
 
+- Suspected (not proven): the first and only `how:find(...)` (string method call) on the model tick was followed in a real battle by `TRACE: bm:time_elapsed_ms() stopped returning a number (got function)` and a dead mod. Avoid `str:method()` syntax; use flags/booleans instead of parsing strings.
 - `math.huge` is nil in the WH3 Lua sandbox (use `1e9`); do not call `debug.*` (`debug.traceback` corrupts the script log clock).
   `test/run_tests.py` nils both so tests fail on them. When adding any new stdlib call, check it exists in the game.
 - `script_log_*.txt` (enable with an empty `data/script/enable_console_logging`) shows script errors and also game-clock stamps; the

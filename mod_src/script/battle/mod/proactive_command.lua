@@ -1075,6 +1075,7 @@ local function shelter_missiles(snap)
                             end
                         end
                     end
+                    local slower = false   -- true: cannot outrun the charger
                     if not spot then
                         -- no cover: run away only if we are clearly faster than the charger, and far enough
                         -- to get shelter_shoot_time seconds of fire before it arrives
@@ -1087,6 +1088,7 @@ local function shelter_missiles(snap)
                                 back = math.min(back, cfg.shelter_retreat_max or 80)
                                 if back < 8 then back = nil end   -- already enough time to shoot: stay
                             else
+                                slower = true
                                 how = "not faster than the charger (" .. string.format("%.1f vs %.1f", vu, vc) .. ")"
                             end
                         elseif (cfg.shelter_retreat or 30) > 0 then
@@ -1097,7 +1099,7 @@ local function shelter_missiles(snap)
                             scost, how = back, "ran back (faster than the charger)"
                         end
                     end
-                    if not spot and how and how:find("not faster", 1, true) and (cfg.shelter_cavalry_range or 30) > 0 then
+                    if not spot and slower and (cfg.shelter_cavalry_range or 30) > 0 then
                         -- cannot outrun it: idle cavalry nearby charges the charger, we step back and shoot
                         local cav, cavd
                         for _, f in ipairs(pa.units) do
