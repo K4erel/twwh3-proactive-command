@@ -445,7 +445,7 @@ def engage_prefers_near_targets():
 @scenario
 def ai_mode_hands_idle_units_to_the_game_ai():
     """
-    write_config('engage_mode = "ai", ai_hold_seconds = 10')
+    write_config('engage_mode = "ai", ai_hold_seconds = 10, ai_trigger_range = 100')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
     local busy = M.add_unit(P, { name = "busy", type = "wh_main_emp_inf_swordsmen", x = 40, z = 0, idle = false, moving = true })
     local kf = M.add_unit(P, { name = "karl", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = -40, z = 0 })
@@ -469,9 +469,205 @@ def ai_mode_hands_idle_units_to_the_game_ai():
 
 
 @scenario
+def ai_mode_waits_for_enemy_within_trigger_range():
+    """
+    write_config('engage_mode = "ai", ai_trigger_range = 50')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 250 })
+    setup_done()
+    M.advance(4)
+    expect(#M.ai_events("ai_add", "swordsmen") == 0, "no hand-over while the enemy is further than 50 m")
+    e.z = 45
+    M.advance(4)
+    expect(#M.ai_events("ai_add", "swordsmen") == 1, "handed to the game AI once the enemy is within 50 m")
+    """
+
+
+@scenario
+def ai_mode_stops_chasing_routing_enemies():
+    """
+    write_config('engage_mode = "ai"')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0, melee = true, idle = false })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 8, melee = true })
+    local fresh = M.add_unit(E, { name = "fresh", type = "wh3_main_kho_inf_chaos_warriors_0", x = 30, z = 20 })
+    setup_done()
+    M.advance(2)
+    e.routing = true; e.melee = false
+    sw.melee = false; sw.moving = true; sw.idle = false; sw.target = e
+    M.advance(2)
+    local stopped = false
+    for _, ev in ipairs(M.events) do if ev.kind == "restore_move" and ev.by == "swordsmen" then stopped = true end end
+    expect(stopped, "a unit chasing a routing enemy is stopped while another enemy is near")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("STOP CHASE", 1, true), "the log shows the stop")
+    expect(not log:find("ERROR", 1, true), "no errors: " .. log)
+    """
+
+
+@scenario
+def ai_mode_lets_units_chase_when_no_other_enemy_is_near():
+    """
+    write_config('engage_mode = "ai"')
+    local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0, melee = true, idle = false })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 8, melee = true })
+    M.add_unit(E, { name = "far", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 300 })
+    setup_done()
+    M.advance(2)
+    e.routing = true; e.melee = false
+    sw.melee = false; sw.moving = true; sw.idle = false; sw.target = e
+    M.advance(2)
+    local stopped = false
+    for _, ev in ipairs(M.events) do if ev.kind == "restore_move" and ev.by == "swordsmen" then stopped = true end end
+    expect(not stopped, "with no other enemy within 50 m the chase of the fleeing unit is left alone")
+    """
+
+
+@scenario
+def missile_unit_without_line_of_fire_is_repositioned():
+    """
+    write_config('engage_mode = "ai"')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    M.add_unit(P, { name = "wall", type = "wh_main_emp_inf_swordsmen", x = 0, z = 25 })
+    M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 60 })
+    setup_done()
+    M.advance(8)
+    local ev
+    for _, e in ipairs(M.events) do if e.kind == "restore_move" and e.by == "handgunners" then ev = e end end
+    expect(ev, "a missile unit with an enemy at 60 m and no target is moved")
+    if ev then
+        local d = math.sqrt((ev.x - 0) ^ 2 + (ev.z - 60) ^ 2)
+        expect(d >= 40, "the new spot is at least 40 m from the enemy, got " .. d)
+        expect(d <= 145, "and inside missile range, got " .. d)
+    end
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("REPOSITION", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def missile_unit_with_a_target_or_far_enemy_is_not_moved():
+    """
+    write_config('engage_mode = "ai"')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    local e = M.add_unit(E, { name = "warriors", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 200 })
+    setup_done()
+    M.advance(8)
+    for _, ev in ipairs(M.events) do expect(not (ev.kind == "restore_move" and ev.by == "handgunners"), "enemy beyond 75 m: no move") end
+    """
+
+
+@scenario
+def missile_unit_about_to_be_charged_shelters_behind_idle_melee_unit():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20 })
+    M.add_unit(P, { name = "guard_dog", type = "wh_main_emp_inf_swordsmen", x = 0, z = -50 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -50, "the shooters go behind the idle melee unit, got " .. tostring(ev and ev.z))
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("SHELTER", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def missile_unit_runs_only_when_faster_than_the_charger():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 8 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 15, speed = 6 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -40, "faster than the charger: runs far enough to shoot, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
+def missile_unit_stays_when_the_charger_is_as_fast():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 8 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    for _, x in ipairs(M.events) do expect(not (x.kind == "restore_move" and x.by == "handgunners"), "slower than the charger: stays and shoots") end
+    """
+
+
+@scenario
+def idle_cavalry_charges_the_charger_of_a_missile_unit():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    M.add_unit(P, { name = "knights", type = "wh_main_emp_cav_reiksguard", x = 24, z = -8 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5.5 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    local a = M.attacks("knights")
+    expect(#a == 1 and a[1].target == "charger", "the idle cavalry charges the unit that charges the shooters")
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "handgunners" then ev = x end end
+    expect(ev and ev.z < -25, "and the shooters step back from the charge, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
+def cavalry_stays_in_support_and_evades_a_charge():
+    """
+    write_config('engage_mode = "ai"')
+    local k = M.add_unit(P, { name = "knights", type = "wh_main_emp_cav_reiksguard", x = 0, z = 0, speed = 9 })
+    local slow = M.add_unit(P, { name = "slow_knights", type = "wh_main_emp_cav_reiksguard", x = 200, z = 0, speed = 3 })
+    M.add_unit(E, { name = "near", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 120, speed = 4 })
+    local far = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 100, speed = 4 })
+    M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 200, z = 100, speed = 4 })
+    setup_done()
+    M.advance(3)
+    expect(#M.ai_events("ai_add", "knights") == 0, "cavalry is never handed to the game AI")
+    -- an enemy within 50 m of the cavalry does not change that, but a charge does
+    far.z = 40; far.target = k; far.moving = true; far.idle = false
+    M.advance(2)
+    expect(#M.ai_events("ai_add", "knights") == 0, "still not handed to the AI with an enemy within 50 m")
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "knights" then ev = x end end
+    expect(ev and ev.z < -30, "faster cavalry pulls back from the charge, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
+def mounted_missile_units_evade_but_do_not_defend_shooters():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    local ha = M.add_unit(P, { name = "horse_archers", type = "wh3_main_kho_inf_marauder_horsemen_mis", x = 300, z = 0, missile_range = 150, ammo = 20, speed = 9 })
+    local near = M.add_unit(P, { name = "near_horse_archers", type = "wh3_main_kho_inf_marauder_horsemen_mis", x = 22, z = -5, missile_range = 150, ammo = 20, speed = 9 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5.5 })
+    local e2 = M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 300, z = 40, speed = 5 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    expect(#M.attacks("near_horse_archers") == 0, "mounted shooters never charge to defend the shooters")
+    e2.target = ha; e2.moving = true; e2.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "horse_archers" then ev = x end end
+    expect(ev and ev.z < -30, "a charged mounted shooter runs away, got " .. tostring(ev and ev.z))
+    expect(#M.ai_events("ai_add", "horse_archers") == 0, "and is not handed to the game AI")
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
-    write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5')
+    write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')
     local sw = M.add_unit(P, { name = "swordsmen", type = "wh_main_emp_inf_swordsmen", x = 0, z = 0 })
     M.add_unit(E, { name = "near", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 60 })
     M.add_unit(E, { name = "far", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 300 })
@@ -707,6 +903,82 @@ def cast_and_engage_share_units_politely():
     M.advance(4)
     expect(#M.ai_events("ai_add", "karl") == 1, "an idle lord near an enemy is handed over exactly once (by one script)")
     expect(PROACTIVE_COMMAND_HOLDS[kf.uid] ~= nil, "the hold is registered")
+    """
+
+
+@scenario
+def death_wizard_follows_the_spell_priorities():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "wizard", type = "wh2_pro07_emp_cha_wizard_death_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_death_spirit_leech", mana = 8, cd = 32, dur = 13, targeted = true },
+            { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, cd = 52, dur = 18, targeted = true },
+            { key = "wh_main_spell_death_soulblight", mana = 7, cd = 45, dur = 20, targeted = true },
+            { key = "wh_main_spell_death_doom_and_darkness", mana = 5, cd = 43, dur = 36, targeted = true } } })
+    M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 70, z = 0 })
+    M.add_unit(E, { name = "block", type = "wh3_main_kho_inf_chaos_warriors_0", men = 100, x = 0, z = 80 })
+    M.add_unit(E, { name = "small", type = "wh3_main_kho_inf_chaos_warriors_0", men = 10, x = 0, z = 55 })
+    setup_done()
+    M.advance(3)
+    local a = M.casts("spirit_leech")
+    expect(#a == 1 and a[1].target == "lord", "Spirit Leech goes to the lord, got " .. tostring(a[1] and a[1].target))
+    M.advance(6)
+    local b = M.casts("fate_of_bjuna")
+    expect(#b == 1 and b[1].target == "block", "then Fate of Bjuna on the big unit, got " .. tostring(b[1] and b[1].target))
+    expect(#M.casts("soulblight") == 0 and #M.casts("doom") == 0, "no melee target, no low morale: nothing else is cast")
+    expect(#M.ai_events("ai_add", "wizard") == 0, "the game AI never gets the wizard")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("DEATH PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def mounted_wizard_runs_from_a_charge_only_when_faster():
+    """
+    write_config('engage_mode = "ai"')
+    local fast = M.add_unit(P, { name = "horse_wizard", type = "wh2_pro07_emp_cha_wizard_death_1", men = 1, is_character = true, magic = true, x = 0, z = 0, speed = 9 })
+    local slow = M.add_unit(P, { name = "slow_wizard", type = "wh2_pro07_emp_cha_wizard_death_1", men = 1, is_character = true, magic = true, x = 300, z = 0, speed = 3 })
+    local e1 = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5 })
+    local e2 = M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 300, z = 45, speed = 5 })
+    setup_done()
+    e1.target = fast; e1.moving = true; e1.idle = false
+    e2.target = slow; e2.moving = true; e2.idle = false
+    M.advance(2)
+    local fast_ev, slow_ev
+    for _, x in ipairs(M.events) do
+        if x.kind == "restore_move" and x.by == "horse_wizard" then fast_ev = x end
+        if x.kind == "restore_move" and x.by == "slow_wizard" then slow_ev = x end
+    end
+    expect(fast_ev and fast_ev.z < -30, "the faster mounted wizard runs from the charge, got " .. tostring(fast_ev and fast_ev.z))
+    expect(slow_ev == nil, "a wizard that cannot outrun the charger stays and casts")
+    """
+
+
+@scenario
+def death_wizard_uses_soulblight_and_doom_and_keeps_mana_for_bjuna():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 30
+    local wiz = M.add_unit(P, { name = "wizard", type = "wh2_pro07_emp_cha_wizard_death_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_death_spirit_leech", mana = 8, cd = 32, dur = 13, targeted = true },
+            { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, cd = 52, dur = 18, targeted = true },
+            { key = "wh_main_spell_death_soulblight", mana = 7, cd = 45, dur = 20, targeted = true },
+            { key = "wh_main_spell_death_doom_and_darkness", mana = 5, cd = 43, dur = 36, targeted = true } } })
+    M.add_unit(E, { name = "tough", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 70, melee = true })
+    local weak = M.add_unit(E, { name = "weak", type = "wh3_main_kho_inf_bloodletters_0", men = 10, x = 40, z = 40 })
+    weak.wavering = true
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", x = 0, z = 65, melee = true, idle = false })
+    setup_done()
+    M.advance(3)
+    expect(#M.casts("fate_of_bjuna") == 1, "Fate of Bjuna first when there is mana and a big unit")
+    expect(#M.casts("soulblight") == 0, "mana is kept: 30 - 22 leaves 8, Soulblight (7) waits for the next turn")
+    M.advance(6)
+    expect(#M.casts("soulblight") == 1, "Soulblight goes to the melee unit once Bjuna is on cooldown")
+    M.advance(6)
+    expect(#M.casts("doom_and_darkness") == 1 or P.winds < 5, "Doom & Darkness on the wavering unit when mana allows")
     """
 
 

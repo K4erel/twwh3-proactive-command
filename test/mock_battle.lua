@@ -155,7 +155,7 @@ function UCMT:attack_unit(target, primary, fast)
 end
 function UCMT:goto_location_angle_width(pos)
     self.units[1].script_ctrl = true
-    M.events[#M.events + 1] = { t = M.time, kind = "restore_move", by = self.units[1].name }
+    M.events[#M.events + 1] = { t = M.time, kind = "restore_move", by = self.units[1].name, x = pos.x, z = pos.z }
 end
 
 -- armies / alliances ----------------------------------------------------------------
