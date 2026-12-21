@@ -935,6 +935,61 @@ def death_wizard_follows_the_spell_priorities():
 
 
 @scenario
+def life_wizard_follows_the_spell_priorities():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "jade", type = "wh_dlc05_emp_cha_wizard_life_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_dlc05_spell_life_shield_of_thorns", mana = 7, cd = 44, dur = 30, targeted = true },
+            { key = "wh_dlc05_spell_life_the_dwellers_below", mana = 17, cd = 45, dur = 15, targeted = true },
+            { key = "wh_dlc05_spell_life_awakening_of_the_wood", mana = 6, cd = 31, dur = 1, targeted = true },
+            { key = "wh_dlc05_spell_life_regrowth", mana = 13, cd = 48, dur = 26, targeted = true } } })
+    M.add_unit(P, { name = "idle_front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 20, z = 20 })
+    M.add_unit(P, { name = "fighter", type = "wh_main_emp_inf_swordsmen", men = 60, x = 30, z = 60, melee = true, idle = false })
+    local hurt = M.add_unit(P, { name = "hurt", type = "wh_main_emp_inf_swordsmen", men = 20, x = -30, z = 20 })
+    hurt.hp = 0.2
+    M.add_unit(E, { name = "block", type = "wh3_main_kho_inf_chaos_warriors_0", men = 100, x = -90, z = 100 })
+    setup_done()
+    M.advance(3)
+    local a = M.casts("shield_of_thorns")
+    expect(#a == 1 and a[1].target == "fighter", "Shield of Thorns goes to the ally in melee, got " .. tostring(a[1] and a[1].target))
+    M.advance(5)
+    local b = M.casts("dwellers_below")
+    expect(#b == 1 and b[1].target == "block", "then The Dwellers Below on the big enemy unit, got " .. tostring(b[1] and b[1].target))
+    M.advance(5)
+    local c = M.casts("regrowth")
+    expect(#c == 1 and c[1].target == "hurt", "Regrowth on the ally under 30%, got " .. tostring(c[1] and c[1].target))
+    expect(#M.casts("awakening") == 0, "Awakening of the Wood: not alone, not attacked")
+    expect(#M.ai_events("ai_add", "jade") == 0, "the game AI never gets the wizard")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("LIFE PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def life_wizard_awakening_only_when_alone_and_attacked():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 40
+    local wiz = M.add_unit(P, { name = "jade", type = "wh_dlc05_emp_cha_wizard_life_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_dlc05_spell_life_awakening_of_the_wood", mana = 6, cd = 31, dur = 1, targeted = true } } })
+    local ally = M.add_unit(P, { name = "near", type = "wh_main_emp_inf_swordsmen", men = 60, x = 40, z = 0 })
+    local atk = M.add_unit(E, { name = "attacker", type = "wh3_main_kho_inf_chaos_warriors_0", men = 20, x = 0, z = 60 })
+    setup_done()
+    M.advance(2)
+    atk.z = 20
+    M.advance(4)
+    expect(#M.casts("awakening") == 0, "an ally within 50 m: the wizard is not isolated")
+    ally.x = 200
+    atk.target = wiz; atk.moving = true; atk.idle = false
+    M.advance(5)
+    expect(#M.casts("awakening") == 1, "alone with an enemy on him: Awakening of the Wood")
+    """
+
+
+@scenario
 def mounted_wizard_runs_from_a_charge_only_when_faster():
     """
     write_config('engage_mode = "ai"')

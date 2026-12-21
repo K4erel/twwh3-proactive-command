@@ -86,6 +86,14 @@ local DEFAULTS = {
     death_min_men = 25,               -- Fate of Bjuna: target units with at least this many soldiers
     death_reserve = true,             -- keep Winds of Magic for Fate of Bjuna while it has a target
     death_low_morale = 0.4,           -- Doom & Darkness: target morale at or below this (0-1), or wavering
+    life_logic = true,                -- Lore of Life casters (Jade Wizard...): spells are chosen and aimed by the mod
+                                      -- (Shield of Thorns > The Dwellers Below > Awakening of the Wood > Regrowth)
+    life_dry_run = false,             -- only log what would be cast
+    life_vision = 150,                -- allies must be this close (m) to the wizard to be buffed / healed
+    life_isolated_range = 50,         -- Awakening of the Wood: no ally within this distance of the wizard...
+    life_attacker_range = 30,         -- ...and an enemy this close (or fighting the wizard) is the target
+    life_regrowth_hp = 0.30,          -- Regrowth: ally at or below this fraction of health
+    life_friendly_clearance = 30,     -- The Dwellers Below: no ally within this distance (m) of the target (0 = ignore)
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -103,6 +111,7 @@ local C = {
     holds = {},           -- uid -> { planner, state, at, ordered_at, cast_at }
     casts = {},           -- uid -> { uc, release_at } (unit controller holding a caster for a moment)
     plan_next = {},       -- uid -> time before which the Death plan does not look again
+    tlock = {},           -- uid..spell key -> time until which that ally is not buffed / healed again
     attempt = {},         -- uid .. key -> time of the last order
     cool = {},            -- uid -> time before which the unit is not handed over again
     ab = {},              -- uid -> ability states read on the UI side
@@ -362,17 +371,6 @@ local DEATH = {
 }
 local DEATH_ORDER = { "leech", "bjuna", "soul", "doom" }
 
-local function is_death_caster(uid)
-    local c = C.ab[uid]
-    if not c then return false end
-    for _, info in ipairs(c.list) do
-        for _, sp in pairs(DEATH) do
-            if info.key == sp.key then return true end
-        end
-    end
-    return false
-end
-
 local function enemy_is_character(e)
     local st = e.stats or {}
     if st.c then return st.c == "com" end
@@ -457,6 +455,135 @@ local function death_plan(u, snap, winds)
     return nil
 end
 
+--------------------------------------------------------------------------------
+-- Lore of Life (Jade Wizard): Shield of Thorns > The Dwellers Below > Awakening of the Wood > Regrowth
+--------------------------------------------------------------------------------
+
+local LIFE = {
+    thorns = { key = "wh_dlc05_spell_life_shield_of_thorns", mana = 7, rng = 200, lock = 30 },
+    dwellers = { key = "wh_dlc05_spell_life_the_dwellers_below", mana = 17, rng = 200, rad = 26 },
+    awakening = { key = "wh_dlc05_spell_life_awakening_of_the_wood", mana = 6, rng = 200 },
+    regrowth = { key = "wh_dlc05_spell_life_regrowth", mana = 13, rng = 200, lock = 26 },
+}
+local LIFE_ORDER = { "thorns", "dwellers", "awakening", "regrowth" }
+
+local function friend_value(f)
+    local st = f.stats or {}
+    return math.max(st.mcp or 0, (st.rcp or 0) * 0.5, 50) * (f.hp_frac or 1)
+end
+
+local function alive(f) return not f.routing and not f.shattered end
+
+local function targets_locked(f, sp)
+    return sp.lock and (C.tlock[f.uid .. sp.key] or 0) > C.now
+end
+
+local function life_target(name, u, snap)
+    local sp = LIFE[name]
+    local reach = sp.rng - 5
+    local best, bscore, why
+    if name == "thorns" then
+        -- the most valuable ally that is fighting in melee and close enough to the wizard
+        for _, f in ipairs(snap.friends) do
+            if f.uid ~= u.uid and alive(f) and f.melee and not enemy_is_character(f)
+                and dist(u, f) <= math.min(cfg.life_vision, reach) and not targets_locked(f, sp) then
+                local v = friend_value(f)
+                if not bscore or v > bscore then best, bscore, why = f, v, f.men .. " soldiers in melee" end
+            end
+        end
+    elseif name == "dwellers" then
+        -- same rule as Fate of Bjuna: the biggest non-character unit, and no ally in the vortex
+        local clear = cfg.life_friendly_clearance or 0
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach then
+                local ok = true
+                if clear > 0 then
+                    for _, f in ipairs(snap.friends) do
+                        if f.uid ~= u.uid and alive(f) and dist(f, e) <= clear then ok = false; break end
+                    end
+                end
+                if ok and (not bscore or e.men > bscore) then best, bscore, why = e, e.men, e.men .. " soldiers" end
+            end
+        end
+    elseif name == "awakening" then
+        -- the wizard stands alone and is being attacked: hit the closest attacker
+        for _, f in ipairs(snap.friends) do
+            if f.uid ~= u.uid and alive(f) and dist(u, f) <= cfg.life_isolated_range then return nil end
+        end
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) then
+                local d = dist(u, e)
+                if d <= cfg.life_attacker_range and (u.melee or e.target_uid == u.uid or d <= 15) then
+                    if not bscore or d < bscore then best, bscore, why = e, d, "isolated and attacked" end
+                end
+            end
+        end
+    elseif name == "regrowth" then
+        for _, f in ipairs(snap.friends) do
+            if f.uid ~= u.uid and alive(f) and (f.hp_frac or 1) <= cfg.life_regrowth_hp
+                and dist(u, f) <= math.min(cfg.life_vision, reach) and not targets_locked(f, sp) then
+                if not bscore or f.hp_frac < bscore then
+                    best, bscore, why = f, f.hp_frac, string.format("health %.0f%%", f.hp_frac * 100)
+                end
+            end
+        end
+    end
+    return best, why
+end
+
+-- the spells of one lore that are ready, then the first one (in the lore's order) with a target
+local function plan_from(spells, order, target_fn, u, snap, winds)
+    local c = C.ab[u.uid]
+    local ready = {}
+    local any = false
+    for _, info in ipairs(c.list) do
+        if info.aiming then return nil end   -- the player is aiming something
+        for name, sp in pairs(spells) do
+            if info.key == sp.key then
+                ready[name] = info.can and not info.active and (info.remaining == nil or info.remaining > 0)
+                    and (C.now - (C.attempt[u.uid .. info.key] or -100)) >= cfg.death_retry_gap
+                    and not (cfg.never_use and cfg.never_use[info.key])
+                if ready[name] then any = true end
+            end
+        end
+    end
+    if not any then return nil end
+    for _, name in ipairs(order) do
+        local sp = spells[name]
+        if ready[name] and (not winds or winds >= sp.mana) then
+            local t, why = target_fn(name, u, snap)
+            if t then return name, t, why end
+        end
+    end
+    return nil
+end
+
+local function life_plan(u, snap, winds)
+    return plan_from(LIFE, LIFE_ORDER, life_target, u, snap, winds)
+end
+
+-- lores whose casters are driven by the mod: detected by one of their spells
+local LORES = {
+    { id = "death", label = "DEATH", spells = DEATH, plan = death_plan, flag = "death_logic", dry = "death_dry_run" },
+    { id = "life", label = "LIFE", spells = LIFE, plan = life_plan, flag = "life_logic", dry = "life_dry_run" },
+}
+
+local function caster_lore(uid)
+    local c = C.ab[uid]
+    if not c then return nil end
+    for _, lore in ipairs(LORES) do
+        if cfg[lore.flag] ~= false then
+            for _, info in ipairs(c.list) do
+                for _, sp in pairs(lore.spells) do
+                    if info.key == sp.key then return lore end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+
 local function release_cast(uid, c)
     pcall(function() c.uc:release_control() end)
     C.casts[uid] = nil
@@ -469,14 +596,15 @@ local function manage_casts()
     end
 end
 
-local function run_death_plans(snap)
+local function run_lore_plans(snap)
     local M = main()
     local ms = M and M.state
     if ms then ms.plan_casters = {} end
     for _, pa in ipairs(snap.player_armies) do
         local winds, winds_read
         for _, u in ipairs(pa.units) do
-            if is_death_caster(u.uid) then
+            local lore = caster_lore(u.uid)
+            if lore then
                 if ms then ms.plan_casters[u.uid] = true end
                 if mode_of(u.uid) == "full" and not HOLDS[u.uid] and not C.casts[u.uid]
                     and not u.routing and not u.shattered and not u.script_ctrl and not u.moving
@@ -486,13 +614,13 @@ local function run_death_plans(snap)
                         winds = try(pa.army.winds_of_magic_current, pa.army)
                         if type(winds) ~= "number" then winds = nil end
                     end
-                    local name, target, why = death_plan(u, snap, winds)
+                    local name, target, why = lore.plan(u, snap, winds)
                     if name then
-                        local sp = DEATH[name]
+                        local sp = lore.spells[name]
                         C.plan_next[u.uid] = C.now + cfg.death_cast_gap
                         C.attempt[u.uid .. sp.key] = C.now
-                        if cfg.death_dry_run then
-                            log(1, "DEATH PLAN (dry run) %s: %s -> %s (%s)", u.type, name, target.type, why)
+                        if cfg[lore.dry] then
+                            log(1, "%s PLAN (dry run) %s: %s -> %s (%s)", lore.label, u.type, name, target.type, why)
                         else
                             local ok, err = pcall(function()
                                 local uc = u.unit:army():create_unit_controller()
@@ -502,10 +630,11 @@ local function run_death_plans(snap)
                                 uc:perform_special_ability(sp.key, target.unit)
                             end)
                             if ok then
-                                log(1, "DEATH PLAN %s: %s -> %s (%s, %d m, winds %s)", u.type, name, target.type, why,
+                                if sp.lock then C.tlock[target.uid .. sp.key] = C.now + sp.lock end
+                                log(1, "%s PLAN %s: %s -> %s (%s, %d m, winds %s)", lore.label, u.type, name, target.type, why,
                                     dist(u, target), winds and string.format("%.0f", winds) or "?")
                             else
-                                log(1, "DEATH PLAN FAILED %s: %s -> %s: %s", u.type, name, target.type, tostring(err))
+                                log(1, "%s PLAN FAILED %s: %s -> %s: %s", lore.label, u.type, name, target.type, tostring(err))
                                 if C.casts[u.uid] then release_cast(u.uid, C.casts[u.uid]) end
                             end
                         end
@@ -634,7 +763,7 @@ local function tick()
 
     if not C.on or C.now < cfg.cast_start_grace_seconds then flush(); return end
 
-    if cfg.death_logic ~= false then run_death_plans(snap) end
+    run_lore_plans(snap)
 
     local held = 0
     for _ in pairs(C.holds) do held = held + 1 end
@@ -647,7 +776,7 @@ local function tick()
         for _, u in ipairs(pa.units) do
             local mode = mode_of(u.uid)
             if mode ~= "off" and not HOLDS[u.uid] and not C.holds[u.uid]
-                and not (cfg.death_logic ~= false and is_death_caster(u.uid))
+                and not caster_lore(u.uid)
                 and not u.routing and not u.shattered and not u.script_ctrl
                 and (C.cool[u.uid] or 0) <= C.now
                 and (cfg.cast_while_moving or not u.moving or u.melee) then

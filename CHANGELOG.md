@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Lore of Life (Jade Wizard)** (`life_logic = true`): the mod picks and aims the spells, in this order:
+  Shield of Thorns (most valuable non-character ally in melee within `life_vision` 150 m), The Dwellers Below
+  (biggest enemy unit, same rule as Fate of Bjuna, none if an ally is within `life_friendly_clearance` 30 m of it),
+  Awakening of the Wood (wizard alone: no ally within 50 m, and an enemy within 30 m attacking him), Regrowth
+  (ally at or below `life_regrowth_hp` 30 %). `life_dry_run` only logs. The death-lore runner is now shared
+  (`LORES` table); the wizard stays out of the game AI.
 - **Melee trigger at 50 m** (`ai_trigger_range = 50`): an idle unit is only handed to the game AI
   once a living enemy is within that distance (it then waits `idle_delay_under_attack`, 1.5 s, instead
   of `idle_delay`). Set it to 0 for the old behaviour.
