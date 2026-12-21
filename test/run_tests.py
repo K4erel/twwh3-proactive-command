@@ -643,6 +643,28 @@ def cavalry_stays_in_support_and_evades_a_charge():
 
 
 @scenario
+def mounted_missile_units_evade_but_do_not_defend_shooters():
+    """
+    write_config('engage_mode = "ai", reposition_missiles = false')
+    local hg = M.add_unit(P, { name = "handgunners", type = "wh_main_emp_inf_handgunners", x = 0, z = 0, missile_range = 150, ammo = 20, speed = 5 })
+    local ha = M.add_unit(P, { name = "horse_archers", type = "wh3_main_kho_inf_marauder_horsemen_mis", x = 300, z = 0, missile_range = 150, ammo = 20, speed = 9 })
+    local near = M.add_unit(P, { name = "near_horse_archers", type = "wh3_main_kho_inf_marauder_horsemen_mis", x = 22, z = -5, missile_range = 150, ammo = 20, speed = 9 })
+    local e = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5.5 })
+    local e2 = M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 300, z = 40, speed = 5 })
+    setup_done()
+    e.target = hg; e.moving = true; e.idle = false
+    M.advance(2)
+    expect(#M.attacks("near_horse_archers") == 0, "mounted shooters never charge to defend the shooters")
+    e2.target = ha; e2.moving = true; e2.idle = false
+    M.advance(2)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "horse_archers" then ev = x end end
+    expect(ev and ev.z < -30, "a charged mounted shooter runs away, got " .. tostring(ev and ev.z))
+    expect(#M.ai_events("ai_add", "horse_archers") == 0, "and is not handed to the game AI")
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')

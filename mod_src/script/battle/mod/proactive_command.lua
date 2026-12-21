@@ -604,6 +604,11 @@ local function role(u)
     return "infantry"
 end
 
+-- mounted missile units (horse archers, pistoliers): shooters that behave like cavalry when threatened
+local function is_mounted_missile(u)
+    return (u.stats and u.stats.c == "cav_mis") or false
+end
+
 local function is_large(u)
     return (u.stats and u.stats.lg) or false
 end
@@ -1049,7 +1054,7 @@ local function shelter_missiles(snap)
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
-            if role(u) == "missile" and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+            if role(u) == "missile" and not is_mounted_missile(u) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
                 and S.now >= (st.next_issue or 0) and S.now - (st.shelter_at or -100) >= 10 then
@@ -1173,7 +1178,7 @@ local function evade_cavalry(snap)
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
-            if role(u) == "cavalry" and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+            if (role(u) == "cavalry" or is_mounted_missile(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
                 and S.now >= (st.next_issue or 0) and S.now - (st.evade_at or -100) >= 8 then
@@ -1226,7 +1231,7 @@ local function run_ai_engagement(snap)
             if unit_mode(u, st) == "off" then why = "mode off"
             elseif claimed_by_other_mod(u) then why = "script/AI controlled"
             elseif st.ai then why = "with the game AI"
-            elseif r == "cavalry" and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
+            elseif (r == "cavalry" or is_mounted_missile(u)) and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
             elseif not is_free(u, st, range > 0) then
                 if not u.idle then why = "not idle"

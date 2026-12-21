@@ -28,6 +28,10 @@
   enemy comes near; the 50 m rule is for melee infantry. Idle cavalry that an enemy is about to charge runs
   `cavalry_evade_distance` (50 m) away if it is clearly faster (`cavalry_evade = true`), otherwise it stays.
 
+- **Mounted missile units (horse archers, pistoliers) are their own category**: like cavalry they are not handed
+  to the game AI and they run from a charge (`cavalry_evade`), but they never charge to defend other shooters
+  and are not used as cover.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the
