@@ -621,6 +621,28 @@ def idle_cavalry_charges_the_charger_of_a_missile_unit():
 
 
 @scenario
+def cavalry_stays_in_support_and_evades_a_charge():
+    """
+    write_config('engage_mode = "ai"')
+    local k = M.add_unit(P, { name = "knights", type = "wh_main_emp_cav_reiksguard", x = 0, z = 0, speed = 9 })
+    local slow = M.add_unit(P, { name = "slow_knights", type = "wh_main_emp_cav_reiksguard", x = 200, z = 0, speed = 3 })
+    M.add_unit(E, { name = "near", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 120, speed = 4 })
+    local far = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 100, speed = 4 })
+    M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 200, z = 100, speed = 4 })
+    setup_done()
+    M.advance(3)
+    expect(#M.ai_events("ai_add", "knights") == 0, "cavalry is never handed to the game AI")
+    -- an enemy within 50 m of the cavalry does not change that, but a charge does
+    far.z = 40; far.target = k; far.moving = true; far.idle = false
+    M.advance(2)
+    expect(#M.ai_events("ai_add", "knights") == 0, "still not handed to the AI with an enemy within 50 m")
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "knights" then ev = x end end
+    expect(ev and ev.z < -30, "faster cavalry pulls back from the charge, got " .. tostring(ev and ev.z))
+    """
+
+
+@scenario
 def ai_mode_attack_order_and_melee_hold():
     """
     write_config('engage_mode = "ai", ai_order = "attack", ai_hold_seconds = 5, ai_trigger_range = 100')

@@ -99,6 +99,11 @@ local DEFAULTS = {
     reposition_trigger = 75,          -- metres
     reposition_min_distance = 40,     -- metres
     reposition_wait = 3,              -- seconds without a target (and idle) before the unit is moved
+    ai_include_cavalry = false,       -- cavalry is NOT handed to the game AI when an enemy comes near: it stays
+                                      -- in support of the missile units (see shelter_cavalry_range)
+    cavalry_evade = true,             -- idle cavalry that an enemy is about to charge runs away from the charge
+                                      -- (only if clearly faster than the charger) to avoid the fight
+    cavalry_evade_distance = 50,      -- metres
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
                                       -- friendly melee unit within shelter_range metres (or, if there is none
                                       -- and the unit is faster than the charger, pulled back out of reach)
@@ -1161,6 +1166,54 @@ local function shelter_missiles(snap)
     end
 end
 
+-- Idle cavalry that an enemy is about to charge: run away from the charge (only if clearly faster)
+-- so it is not caught; it stays idle afterwards, in support of the shooters.
+local function evade_cavalry(snap)
+    if cfg.cavalry_evade == false then return end
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            local st = unit_state(u.uid)
+            if role(u) == "cavalry" and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+                and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
+                and not claimed_by_other_mod(u)
+                and S.now >= (st.next_issue or 0) and S.now - (st.evade_at or -100) >= 8 then
+                local ch, cd
+                for _, e in ipairs(snap.enemies) do
+                    if e.target_uid == u.uid and not e.melee and not e.routing and not e.shattered then
+                        local d = dist(u, e)
+                        if d <= (cfg.shelter_trigger or 60) and (not cd or d < cd) then ch, cd = e, d end
+                    end
+                end
+                if ch then
+                    local vu, vc = u.fast_speed or 0, ch.fast_speed or 0
+                    if vu > 0 and vc > 0 and vu >= vc * (cfg.shelter_min_speed_ratio or 1.25) then
+                        local back = cfg.cavalry_evade_distance or 50
+                        local d = math.max(cd, 1)
+                        local ok, err = pcall(function()
+                            local uc = get_uc(u, st)
+                            local y = try(function() return u.unit:position():get_y() end) or 0
+                            uc:goto_location_angle_width(vec(u.x + (u.x - ch.x) / d * back, y, u.z + (u.z - ch.z) / d * back),
+                                try(u.unit.ordered_bearing, u.unit) or 0, try(u.unit.ordered_width, u.unit) or 20, true)
+                        end)
+                        st.evade_at = S.now
+                        st.engaged_at = S.now
+                        st.next_issue = S.now + 3
+                        if ok then
+                            schedule_release(st, 1)
+                            log(1, "EVADE %s: %s charging from %d m -> pulled back %d m", u.type, ch.type, cd, back)
+                        else
+                            log(1, "EVADE FAILED %s: %s", u.type, tostring(err))
+                        end
+                    elseif S.now - (st.evade_log_at or -100) >= 8 then
+                        st.evade_log_at = S.now
+                        log(1, "EVADE %s: %s charging from %d m, cannot outrun it - stays", u.type, ch.type, cd)
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function run_ai_engagement(snap)
     local n = 0
     local range = cfg.ai_trigger_range or 0
@@ -1173,6 +1226,7 @@ local function run_ai_engagement(snap)
             if unit_mode(u, st) == "off" then why = "mode off"
             elseif claimed_by_other_mod(u) then why = "script/AI controlled"
             elseif st.ai then why = "with the game AI"
+            elseif r == "cavalry" and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
             elseif not is_free(u, st, range > 0) then
                 if not u.idle then why = "not idle"
@@ -1212,6 +1266,7 @@ local function run_engagement(snap)
         ai_manage(snap)
         stop_chasing(snap)
         shelter_missiles(snap)
+        evade_cavalry(snap)
         reposition_missiles(snap)
         run_ai_engagement(snap)
         return

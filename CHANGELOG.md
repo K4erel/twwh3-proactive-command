@@ -24,6 +24,10 @@
   cavalry unit within that distance charges the charging unit, and the missile unit steps back
   `shelter_backstep` (30 m) to be able to shoot again.
 
+- **Cavalry stays in support** (`ai_include_cavalry = false`): cavalry is no longer handed to the game AI when an
+  enemy comes near; the 50 m rule is for melee infantry. Idle cavalry that an enemy is about to charge runs
+  `cavalry_evade_distance` (50 m) away if it is clearly faster (`cavalry_evade = true`), otherwise it stays.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the
