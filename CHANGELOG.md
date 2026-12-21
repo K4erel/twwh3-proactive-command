@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Spell effect report** for the lore plans (Death, Life, Heavens): a few seconds after each ordered spell the log has a
+  `RESULT` line (target soldiers and health before/after), and `cast summary` / `cast stopped` carry a per-spell total
+  (`spell effects so far: ...`). A rough guide only: other units fight the same target.
 - **Lore of Heavens (Celestial Wizard)** (`heavens_logic = true`): Urannon's Thunderbolt (a lone wizard being
   attacked first, else the most armoured non-character unit, armour >= `heavens_armor_min` 60) > Chain Lightning
   (tight non-character unit: frontage <= `heavens_chain_max_width` 25 m, >= 15 soldiers) > Comet of Casandora

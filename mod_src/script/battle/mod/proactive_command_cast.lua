@@ -119,6 +119,7 @@ local C = {
     holds = {},           -- uid -> { planner, state, at, ordered_at, cast_at }
     casts = {},           -- uid -> { uc, release_at } (unit controller holding a caster for a moment)
     plan_next = {},       -- uid -> time before which the Death plan does not look again
+    fx = { pending = {}, stat = {}, order = {} },   -- spell effect report (see check_effects)
     tlock = {},           -- uid..spell key -> time until which that ally is not buffed / healed again
     attempt = {},         -- uid .. key -> time of the last order
     cool = {},            -- uid -> time before which the unit is not handed over again
@@ -681,6 +682,52 @@ local function caster_lore(uid)
 end
 
 
+-- Spell effect report: what happened to the target a few seconds after a lore spell was ordered.
+-- Only a rough guide (other units fight the same target), but it shows if a spell does anything.
+local function fx_record(lore, name, sp, u, target)
+    local A = C.catalog and C.catalog.abilities[sp.key]
+    local dur = (A and A.dur) or 5
+    if dur < 4 then dur = 4 elseif dur > 20 then dur = 20 end
+    C.fx.pending[#C.fx.pending + 1] = { lore = lore.label, name = name, uid = target.uid, type = target.type,
+        men = target.men, hp = target.hp_frac or 1, at = C.now, check = C.now + dur,
+        ally = target.side ~= "enemy" }
+end
+
+local function check_effects(snap)
+    local keep = {}
+    for _, p in ipairs(C.fx.pending) do
+        if C.now >= p.check then
+            local t = snap.by_uid[p.uid]
+            local men2 = t and t.men or 0
+            local hp2 = t and (t.hp_frac or 1) or 0
+            local st = C.fx.stat[p.name]
+            if not st then
+                st = { n = 0, lost = 0, gone = 0, healed = 0 }
+                C.fx.stat[p.name] = st
+                C.fx.order[#C.fx.order + 1] = p.name
+            end
+            st.n = st.n + 1
+            if not t then st.gone = st.gone + 1 end
+            if p.ally then st.healed = st.healed + (hp2 - p.hp) else st.lost = st.lost + (p.men - men2) end
+            log(1, "RESULT %s %s on %s after %d s: soldiers %d -> %d, health %.0f%% -> %.0f%%%s", p.lore, p.name, p.type,
+                C.now - p.at, p.men, men2, p.hp * 100, hp2 * 100, t and "" or " (gone or out of view)")
+        else
+            keep[#keep + 1] = p
+        end
+    end
+    C.fx.pending = keep
+end
+
+local function fx_summary()
+    local parts = {}
+    for _, name in ipairs(C.fx.order) do
+        local st = C.fx.stat[name]
+        parts[#parts + 1] = string.format("%s x%d (soldiers lost on targets %d, health gained %+.0f%%, targets gone %d)",
+            name, st.n, st.lost, st.healed * 100, st.gone)
+    end
+    return table.concat(parts, "; ")
+end
+
 local function release_cast(uid, c)
     pcall(function() c.uc:release_control() end)
     C.casts[uid] = nil
@@ -694,6 +741,7 @@ local function manage_casts()
 end
 
 local function run_lore_plans(snap)
+    check_effects(snap)
     local M = main()
     local ms = M and M.state
     if ms then ms.plan_casters = {} end
@@ -727,6 +775,7 @@ local function run_lore_plans(snap)
                                 uc:perform_special_ability(sp.key, target.unit)
                             end)
                             if ok then
+                                fx_record(lore, name, sp, u, target)
                                 if sp.lock then C.tlock[target.uid .. sp.key] = C.now + sp.lock end
                                 log(1, "%s PLAN %s: %s -> %s (%s, %d m, winds %s)", lore.label, u.type, name, target.type, why,
                                     dist(u, target), winds and string.format("%.0f", winds) or "?")
@@ -856,6 +905,7 @@ local function tick()
         for _ in pairs(C.holds) do n = n + 1 end
         log(1, "cast summary: on=%s holds=%d (now %d) abilities used=%d (while with the game AI: %d) failed=%d",
             tostring(C.on), C.stats.holds, n, C.stats.used, C.stats.used_by_ai, C.stats.failed)
+        if #C.fx.order > 0 then log(1, "spell effects so far: %s", fx_summary()) end
     end
 
     if not C.on or C.now < cfg.cast_start_grace_seconds then flush(); return end
@@ -945,6 +995,7 @@ local function stop_battle(reason)
     pcall(function() bm:remove_real_callback("proactive_command_cast_ui") end)
     log(1, "cast stopped (%s): holds=%d abilities used=%d (while with the game AI: %d) failed=%d",
         reason, C.stats.holds, C.stats.used, C.stats.used_by_ai, C.stats.failed)
+    if #C.fx.order > 0 then log(1, "spell effects: %s", fx_summary()) end
     flush()
 end
 

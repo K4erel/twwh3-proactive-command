@@ -1022,6 +1022,7 @@ def heavens_wizard_follows_the_spell_priorities():
     expect(#M.ai_events("ai_add", "celestial") == 0, "the game AI never gets the wizard")
     local log = io.open("proactive_command_log.txt"):read("*a")
     expect(log:find("HEAVENS PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    expect(log:find("RESULT HEAVENS urannons", 1, true) == nil and log:find("RESULT HEAVENS thunder", 1, true), "spell effect is reported")
     """
 
 
