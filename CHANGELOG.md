@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Lore of Heavens (Celestial Wizard)** (`heavens_logic = true`): Urannon's Thunderbolt (a lone wizard being
+  attacked first, else the most armoured non-character unit, armour >= `heavens_armor_min` 60) > Chain Lightning
+  (tight non-character unit: frontage <= `heavens_chain_max_width` 25 m, >= 15 soldiers) > Comet of Casandora
+  (biggest unit, like Fate of Bjuna) > Wind Blast (enemy units side by side, `heavens_adjacent` 25 m). Attack spells
+  are never aimed near an ally (`heavens_check_allies`). Curse of the Midnight Wind and Harmonic Convergence are not cast.
 - **Lore of Life (Jade Wizard)** (`life_logic = true`): the mod picks and aims the spells, in this order:
   Shield of Thorns (most valuable non-character ally in melee within `life_vision` 150 m), The Dwellers Below
   (biggest enemy unit, same rule as Fate of Bjuna, none if an ally is within `life_friendly_clearance` 30 m of it),

@@ -990,6 +990,66 @@ def life_wizard_awakening_only_when_alone_and_attacked():
 
 
 @scenario
+def heavens_wizard_follows_the_spell_priorities():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, cd = 42, dur = 4, targeted = true },
+            { key = "wh_main_spell_heavens_chain_lightning", mana = 14, cd = 50, dur = 20, targeted = true },
+            { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, cd = 49, dur = 7, targeted = true },
+            { key = "wh_main_spell_heavens_wind_blast", mana = 5, cd = 32, dur = 2, targeted = true },
+            { key = "wh_main_spell_heavens_harmonic_convergence", mana = 5, cd = 30, dur = 27, targeted = true } } })
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
+    M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 70, z = 0 })
+    M.add_unit(E, { name = "armoured", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = -120, z = 150 })
+    local tight = M.add_unit(E, { name = "tight", type = "wh3_main_kho_inf_bloodletters_0", men = 40, x = 100, z = 100 })
+    tight.width = 12
+    local wide = M.add_unit(E, { name = "wide", type = "wh3_main_kho_inf_bloodletters_0", men = 80, x = 100, z = 130 })
+    wide.width = 40
+    setup_done()
+    M.advance(3)
+    local a = M.casts("urannons_thunderbolt")
+    expect(#a == 1 and a[1].target == "armoured", "Thunderbolt on the armoured non-character unit, got " .. tostring(a[1] and a[1].target))
+    M.advance(5)
+    local b = M.casts("chain_lightning")
+    expect(#b == 1 and b[1].target == "tight", "then Chain Lightning on the tight unit, got " .. tostring(b[1] and b[1].target))
+    M.advance(5)
+    local c = M.casts("comet_of_casandora")
+    expect(#c == 1 and c[1].target == "wide", "then the Comet on the biggest unit, got " .. tostring(c[1] and c[1].target))
+    expect(#M.casts("harmonic_convergence") == 0, "Harmonic Convergence is never cast")
+    expect(#M.ai_events("ai_add", "celestial") == 0, "the game AI never gets the wizard")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("HEAVENS PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def heavens_wizard_wind_blast_and_isolated_thunderbolt():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 40
+    local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, cd = 42, dur = 4, targeted = true },
+            { key = "wh_main_spell_heavens_wind_blast", mana = 5, cd = 32, dur = 2, targeted = true } } })
+    local ally = M.add_unit(P, { name = "near", type = "wh_main_emp_inf_swordsmen", men = 60, x = 200, z = 0 })
+    M.add_unit(E, { name = "a", type = "wh_main_emp_inf_swordsmen", men = 30, x = 0, z = 80 })
+    M.add_unit(E, { name = "b", type = "wh_main_emp_inf_swordsmen", men = 30, x = 15, z = 85 })
+    setup_done()
+    M.advance(4)
+    expect(#M.casts("wind_blast") == 1, "Wind Blast on enemy units side by side")
+    expect(#M.casts("urannons_thunderbolt") == 0, "no armoured target, wizard not attacked: no Thunderbolt")
+    local atk = M.add_unit(E, { name = "attacker", type = "wh_main_emp_inf_swordsmen", men = 20, x = 0, z = 20 })
+    atk.target = wiz; atk.moving = true; atk.idle = false
+    M.advance(5)
+    local a = M.casts("urannons_thunderbolt")
+    expect(#a == 1 and a[1].target == "attacker", "isolated and attacked: Thunderbolt on the attacker, got " .. tostring(a[1] and a[1].target))
+    """
+
+
+@scenario
 def mounted_wizard_runs_from_a_charge_only_when_faster():
     """
     write_config('engage_mode = "ai"')

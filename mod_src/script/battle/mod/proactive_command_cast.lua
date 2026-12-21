@@ -94,6 +94,14 @@ local DEFAULTS = {
     life_attacker_range = 30,         -- ...and an enemy this close (or fighting the wizard) is the target
     life_regrowth_hp = 0.30,          -- Regrowth: ally at or below this fraction of health
     life_friendly_clearance = 30,     -- The Dwellers Below: no ally within this distance (m) of the target (0 = ignore)
+    heavens_logic = true,             -- Lore of Heavens casters (Celestial Wizard...): spells are chosen and aimed by the
+                                      -- mod (Urannon's Thunderbolt > Chain Lightning > Comet of Casandora > Wind Blast)
+    heavens_dry_run = false,          -- only log what would be cast
+    heavens_armor_min = 60,           -- Urannon's Thunderbolt: target armour at or above this (not lords/heroes)
+    heavens_chain_max_width = 25,     -- Chain Lightning: target frontage (m) at or below this = a tight unit
+    heavens_chain_min_men = 15,       -- ...and at least this many soldiers
+    heavens_adjacent = 25,            -- Wind Blast: another enemy unit within this distance counts as "side by side"
+    heavens_check_allies = true,      -- never aim an attack spell near an ally (distance per spell)
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -478,6 +486,31 @@ local function targets_locked(f, sp)
     return sp.lock and (C.tlock[f.uid .. sp.key] or 0) > C.now
 end
 
+-- ally (other than the caster) within d of a point-like unit?
+local function ally_within(u, snap, e, d)
+    for _, f in ipairs(snap.friends) do
+        if f.uid ~= u.uid and alive(f) and dist(f, e) <= d then return true end
+    end
+    return false
+end
+
+-- the closest enemy attacking a wizard that stands alone (no ally within life_isolated_range), or nil
+local function isolated_attacker(u, snap)
+    for _, f in ipairs(snap.friends) do
+        if f.uid ~= u.uid and alive(f) and dist(u, f) <= cfg.life_isolated_range then return nil end
+    end
+    local best, bd
+    for _, e in ipairs(snap.enemies) do
+        if alive(e) then
+            local d = dist(u, e)
+            if d <= cfg.life_attacker_range and (u.melee or e.target_uid == u.uid or d <= 15) then
+                if not bd or d < bd then best, bd = e, d end
+            end
+        end
+    end
+    return best
+end
+
 local function life_target(name, u, snap)
     local sp = LIFE[name]
     local reach = sp.rng - 5
@@ -507,17 +540,8 @@ local function life_target(name, u, snap)
         end
     elseif name == "awakening" then
         -- the wizard stands alone and is being attacked: hit the closest attacker
-        for _, f in ipairs(snap.friends) do
-            if f.uid ~= u.uid and alive(f) and dist(u, f) <= cfg.life_isolated_range then return nil end
-        end
-        for _, e in ipairs(snap.enemies) do
-            if alive(e) then
-                local d = dist(u, e)
-                if d <= cfg.life_attacker_range and (u.melee or e.target_uid == u.uid or d <= 15) then
-                    if not bscore or d < bscore then best, bscore, why = e, d, "isolated and attacked" end
-                end
-            end
-        end
+        best = isolated_attacker(u, snap)
+        why = "isolated and attacked"
     elseif name == "regrowth" then
         for _, f in ipairs(snap.friends) do
             if f.uid ~= u.uid and alive(f) and (f.hp_frac or 1) <= cfg.life_regrowth_hp
@@ -562,9 +586,82 @@ local function life_plan(u, snap, winds)
     return plan_from(LIFE, LIFE_ORDER, life_target, u, snap, winds)
 end
 
+--------------------------------------------------------------------------------
+-- Lore of Heavens (Celestial Wizard): Urannon's Thunderbolt > Chain Lightning > Comet of Casandora > Wind Blast
+--------------------------------------------------------------------------------
+
+local HEAVENS = {
+    thunder = { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, rng = 300, clear = 15 },
+    chain = { key = "wh_main_spell_heavens_chain_lightning", mana = 14, rng = 150, clear = 30 },
+    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, clear = 40 },
+    wind = { key = "wh_main_spell_heavens_wind_blast", mana = 5, rng = 100, clear = 20 },
+}
+local HEAVENS_ORDER = { "thunder", "chain", "comet", "wind" }
+
+local function heavens_target(name, u, snap)
+    local sp = HEAVENS[name]
+    local reach = sp.rng - 5
+    local clear = cfg.heavens_check_allies ~= false and sp.clear or 0
+    local best, bscore, why
+    if name == "thunder" then
+        -- defence first: a lone wizard being attacked; otherwise the most heavily armoured non-character unit
+        local att = isolated_attacker(u, snap)
+        if att then return att, "isolated and attacked" end
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and not enemy_is_character(e) and dist(u, e) <= reach then
+                local ar = (e.stats and e.stats.a) or 0
+                if ar >= cfg.heavens_armor_min and not (clear > 0 and ally_within(u, snap, e, clear)) then
+                    local score = ar + e.men / 1000
+                    if not bscore or score > bscore then best, bscore, why = e, score, "armour " .. ar end
+                end
+            end
+        end
+    elseif name == "chain" then
+        -- a tight unit (small frontage, many soldiers): the spell hits a small area
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and not enemy_is_character(e) and e.men >= cfg.heavens_chain_min_men and dist(u, e) <= reach then
+                local w = try(function() return e.unit:ordered_width() end)
+                if type(w) ~= "number" then w = nil end
+                if (not w or w <= cfg.heavens_chain_max_width) and not (clear > 0 and ally_within(u, snap, e, clear)) then
+                    local score = e.men / math.max(w or 25, 5)
+                    if not bscore or score > bscore then
+                        best, bscore, why = e, score, e.men .. " soldiers, frontage " .. (w and string.format("%.0f m", w) or "?")
+                    end
+                end
+            end
+        end
+    elseif name == "comet" then
+        -- same rule as Fate of Bjuna: the biggest non-character unit
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach
+                and not (clear > 0 and ally_within(u, snap, e, clear)) then
+                if not bscore or e.men > bscore then best, bscore, why = e, e.men, e.men .. " soldiers" end
+            end
+        end
+    elseif name == "wind" then
+        -- the enemy unit with the most other enemy units right next to it
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and not enemy_is_character(e) and dist(u, e) <= reach
+                and not (clear > 0 and ally_within(u, snap, e, clear)) then
+                local n = 0
+                for _, o in ipairs(snap.enemies) do
+                    if o ~= e and alive(o) and dist(o, e) <= cfg.heavens_adjacent then n = n + 1 end
+                end
+                if n >= 1 and (not bscore or n > bscore) then best, bscore, why = e, n, n .. " units side by side" end
+            end
+        end
+    end
+    return best, why
+end
+
+local function heavens_plan(u, snap, winds)
+    return plan_from(HEAVENS, HEAVENS_ORDER, heavens_target, u, snap, winds)
+end
+
 -- lores whose casters are driven by the mod: detected by one of their spells
 local LORES = {
     { id = "death", label = "DEATH", spells = DEATH, plan = death_plan, flag = "death_logic", dry = "death_dry_run" },
+    { id = "heavens", label = "HEAVENS", spells = HEAVENS, plan = heavens_plan, flag = "heavens_logic", dry = "heavens_dry_run" },
     { id = "life", label = "LIFE", spells = LIFE, plan = life_plan, flag = "life_logic", dry = "life_dry_run" },
 }
 

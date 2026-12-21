@@ -120,7 +120,7 @@ end
 function UnitMT:army() return self._army end
 function UnitMT:ordered_position() return newvec(self.order_x or self.x, 0, self.order_z or self.z) end
 function UnitMT:ordered_bearing() return 0 end
-function UnitMT:ordered_width() return 30 end
+function UnitMT:ordered_width() return self.width or 30 end
 
 -- unit controllers ----------------------------------------------------------------
 local UCMT = {}
