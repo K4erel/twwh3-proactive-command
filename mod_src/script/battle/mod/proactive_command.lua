@@ -104,6 +104,8 @@ local DEFAULTS = {
     cavalry_evade = true,             -- idle cavalry that an enemy is about to charge runs away from the charge
                                       -- (only if clearly faster than the charger) to avoid the fight
     cavalry_evade_distance = 50,      -- metres
+    cavalry_evade_melee_memory = 10,  -- a unit that fought in the last N seconds never runs from the fight
+    cavalry_evade_min_enemy = 15,     -- ...nor when any enemy is already this close (metres): it is in the fight
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
                                       -- friendly melee unit within shelter_range metres (or, if there is none
                                       -- and the unit is faster than the charger, pulled back out of reach)
@@ -1184,7 +1186,18 @@ local function evade_cavalry(snap)
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
+            if u.melee then st.melee_at = S.now end
+            local in_fight = S.now - (st.melee_at or -100) < (cfg.cavalry_evade_melee_memory or 10)
+            if not in_fight then
+                for _, e in ipairs(snap.enemies) do
+                    if not e.routing and not e.shattered and dist(u, e) <= (cfg.cavalry_evade_min_enemy or 15) then
+                        in_fight = true
+                        break
+                    end
+                end
+            end
             if (role(u) == "cavalry" or is_mounted_missile(u) or is_mounted_caster(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+                and not in_fight
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
                 and S.now >= (st.next_issue or 0) and S.now - (st.evade_at or -100) >= 8 then

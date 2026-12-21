@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Cavalry in a fight never runs** (`cavalry_evade_melee_memory` 10 s, `cavalry_evade_min_enemy` 15 m): a cavalry unit,
+  mounted shooter or mounted wizard that was in melee in the last 10 s, or has any enemy within 15 m, no longer
+  pulls back from a charge.
+- **Slow spells need a crowd**: Comet of Casandora (7 s to land) and The Dwellers Below (3 s) are only aimed at a big
+  non-character unit that stands still or is locked in a fight, with at least `aoe_cluster_min` (2) enemy units
+  within the spell radius; the unit with the most units around it wins. Allies caught in the area are accepted.
 - **Spell effect report** for the lore plans (Death, Life, Heavens): a few seconds after each ordered spell the log has a
   `RESULT` line (target soldiers and health before/after), and `cast summary` / `cast stopped` carry a per-spell total
   (`spell effects so far: ...`). A rough guide only: other units fight the same target.

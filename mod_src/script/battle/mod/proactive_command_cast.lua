@@ -101,6 +101,8 @@ local DEFAULTS = {
     heavens_chain_max_width = 25,     -- Chain Lightning: target frontage (m) at or below this = a tight unit
     heavens_chain_min_men = 15,       -- ...and at least this many soldiers
     heavens_adjacent = 25,            -- Wind Blast: another enemy unit within this distance counts as "side by side"
+    aoe_cluster_min = 2,              -- Comet of Casandora / The Dwellers Below: target must be still (or fighting) and
+                                      -- have at least this many enemy units (itself included) within the spell radius
     heavens_check_allies = true,      -- never aim an attack spell near an ally (distance per spell)
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
@@ -470,7 +472,7 @@ end
 
 local LIFE = {
     thorns = { key = "wh_dlc05_spell_life_shield_of_thorns", mana = 7, rng = 200, lock = 30 },
-    dwellers = { key = "wh_dlc05_spell_life_the_dwellers_below", mana = 17, rng = 200, rad = 26 },
+    dwellers = { key = "wh_dlc05_spell_life_the_dwellers_below", mana = 17, rng = 200, rad = 26 },   -- 3 s to land
     awakening = { key = "wh_dlc05_spell_life_awakening_of_the_wood", mana = 6, rng = 200 },
     regrowth = { key = "wh_dlc05_spell_life_regrowth", mana = 13, rng = 200, lock = 26 },
 }
@@ -485,6 +487,18 @@ local function alive(f) return not f.routing and not f.shattered end
 
 local function targets_locked(f, sp)
     return sp.lock and (C.tlock[f.uid .. sp.key] or 0) > C.now
+end
+
+-- the spell takes seconds to land: the target must stand still (or be locked in a fight) and sit in a crowd of
+-- enemy units. Returns the number of enemy units within `rad` of it (itself included), or nil if not suitable.
+local function crowd_around(e, snap, rad)
+    if e.moving and not e.melee then return nil end
+    local n = 1
+    for _, o in ipairs(snap.enemies) do
+        if o ~= e and alive(o) and dist(o, e) <= rad then n = n + 1 end
+    end
+    if n < (cfg.aoe_cluster_min or 2) then return nil end
+    return n
 end
 
 -- ally (other than the caster) within d of a point-like unit?
@@ -526,17 +540,17 @@ local function life_target(name, u, snap)
             end
         end
     elseif name == "dwellers" then
-        -- same rule as Fate of Bjuna: the biggest non-character unit, and no ally in the vortex
-        local clear = cfg.life_friendly_clearance or 0
+        -- lands after 3 s: a big unit that stands still (or is fighting) inside a crowd of enemy units;
+        -- allies caught in it are accepted
         for _, e in ipairs(snap.enemies) do
             if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach then
-                local ok = true
-                if clear > 0 then
-                    for _, f in ipairs(snap.friends) do
-                        if f.uid ~= u.uid and alive(f) and dist(f, e) <= clear then ok = false; break end
+                local n = crowd_around(e, snap, sp.rad)
+                if n then
+                    local score = n * 1000 + e.men
+                    if not bscore or score > bscore then
+                        best, bscore, why = e, score, string.format("%d soldiers, %d units in the crowd%s", e.men, n, e.melee and ", fighting" or ", still")
                     end
                 end
-                if ok and (not bscore or e.men > bscore) then best, bscore, why = e, e.men, e.men .. " soldiers" end
             end
         end
     elseif name == "awakening" then
@@ -594,7 +608,7 @@ end
 local HEAVENS = {
     thunder = { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, rng = 300, clear = 15 },
     chain = { key = "wh_main_spell_heavens_chain_lightning", mana = 14, rng = 150, clear = 30 },
-    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, clear = 40 },
+    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, rad = 28 },   -- 7 s to land
     wind = { key = "wh_main_spell_heavens_wind_blast", mana = 5, rng = 100, clear = 20 },
 }
 local HEAVENS_ORDER = { "thunder", "chain", "comet", "wind" }
@@ -632,11 +646,17 @@ local function heavens_target(name, u, snap)
             end
         end
     elseif name == "comet" then
-        -- same rule as Fate of Bjuna: the biggest non-character unit
+        -- lands after 7 s: only on a big unit that stands still (or is locked in a fight) inside a crowd of enemy
+        -- units; allies caught in it are accepted
         for _, e in ipairs(snap.enemies) do
-            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach
-                and not (clear > 0 and ally_within(u, snap, e, clear)) then
-                if not bscore or e.men > bscore then best, bscore, why = e, e.men, e.men .. " soldiers" end
+            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach then
+                local n = crowd_around(e, snap, sp.rad)
+                if n then
+                    local score = n * 1000 + e.men
+                    if not bscore or score > bscore then
+                        best, bscore, why = e, score, string.format("%d soldiers, %d units in the crowd%s", e.men, n, e.melee and ", fighting" or ", still")
+                    end
+                end
             end
         end
     elseif name == "wind" then

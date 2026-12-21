@@ -950,6 +950,7 @@ def life_wizard_follows_the_spell_priorities():
     local hurt = M.add_unit(P, { name = "hurt", type = "wh_main_emp_inf_swordsmen", men = 20, x = -30, z = 20 })
     hurt.hp = 0.2
     M.add_unit(E, { name = "block", type = "wh3_main_kho_inf_chaos_warriors_0", men = 100, x = -90, z = 100 })
+    M.add_unit(E, { name = "crowd_mate", type = "wh3_main_kho_inf_chaos_warriors_0", men = 10, x = -80, z = 110 })
     setup_done()
     M.advance(3)
     local a = M.casts("shield_of_thorns")
@@ -1008,6 +1009,7 @@ def heavens_wizard_follows_the_spell_priorities():
     tight.width = 12
     local wide = M.add_unit(E, { name = "wide", type = "wh3_main_kho_inf_bloodletters_0", men = 80, x = 100, z = 130 })
     wide.width = 40
+    M.add_unit(E, { name = "wide_mate", type = "wh3_main_kho_inf_bloodletters_0", men = 10, x = 110, z = 135 })
     setup_done()
     M.advance(3)
     local a = M.casts("urannons_thunderbolt")
@@ -1047,6 +1049,56 @@ def heavens_wizard_wind_blast_and_isolated_thunderbolt():
     M.advance(5)
     local a = M.casts("urannons_thunderbolt")
     expect(#a == 1 and a[1].target == "attacker", "isolated and attacked: Thunderbolt on the attacker, got " .. tostring(a[1] and a[1].target))
+    """
+
+
+@scenario
+def comet_and_dwellers_need_a_still_target_in_a_crowd():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = { { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, cd = 49, dur = 7, targeted = true } } })
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
+    local big = M.add_unit(E, { name = "big", type = "wh3_main_kho_inf_chaos_warriors_0", men = 80, x = 0, z = 120 })
+    local mate = M.add_unit(E, { name = "mate", type = "wh3_main_kho_inf_chaos_warriors_0", men = 20, x = 10, z = 130 })
+    big.moving = true; big.idle = false
+    setup_done()
+    M.advance(4)
+    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a moving unit")
+    big.moving = false
+    mate.x = 150; mate.z = 150
+    M.advance(5)
+    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a lone unit")
+    mate.x = 10; mate.z = 130
+    M.advance(5)
+    local a = M.casts("comet_of_casandora")
+    expect(#a == 1 and a[1].target == "big", "Comet on the still unit inside a crowd, got " .. tostring(a[1] and a[1].target))
+    """
+
+
+@scenario
+def cavalry_that_is_fighting_does_not_run():
+    """
+    write_config('engage_mode = "ai"')
+    local k = M.add_unit(P, { name = "knights", type = "wh_main_emp_cav_reiksguard", x = 0, z = 0, speed = 9 })
+    local near = M.add_unit(E, { name = "near", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 120, speed = 4 })
+    local ch = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 100, speed = 4 })
+    setup_done()
+    M.advance(2)
+    k.melee = true
+    M.advance(2)
+    k.melee = false
+    ch.z = 40; ch.target = k; ch.moving = true; ch.idle = false
+    M.advance(3)
+    local ev
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "knights" then ev = x end end
+    expect(ev == nil, "a unit that was fighting a moment ago does not run from a charge")
+    ch.z = 8
+    k.melee = false
+    M.advance(12)
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "knights" then ev = x end end
+    expect(ev == nil, "no run when an enemy is already on top of it")
     """
 
 
