@@ -609,6 +609,12 @@ local function is_mounted_missile(u)
     return (u.stats and u.stats.c == "cav_mis") or false
 end
 
+-- mounted spellcasters (wizards on a horse or pegasus)
+local function is_mounted_caster(u)
+    if role(u) ~= "caster" then return false end
+    return ((u.stats and u.stats.cat) == "cavalry") or u.can_fly or false
+end
+
 local function is_large(u)
     return (u.stats and u.stats.lg) or false
 end
@@ -1171,14 +1177,14 @@ local function shelter_missiles(snap)
     end
 end
 
--- Idle cavalry that an enemy is about to charge: run away from the charge (only if clearly faster)
+-- Idle cavalry (also mounted shooters and mounted wizards) that an enemy is about to charge: run away from the charge (only if clearly faster)
 -- so it is not caught; it stays idle afterwards, in support of the shooters.
 local function evade_cavalry(snap)
     if cfg.cavalry_evade == false then return end
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
-            if (role(u) == "cavalry" or is_mounted_missile(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+            if (role(u) == "cavalry" or is_mounted_missile(u) or is_mounted_caster(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
                 and S.now >= (st.next_issue or 0) and S.now - (st.evade_at or -100) >= 8 then

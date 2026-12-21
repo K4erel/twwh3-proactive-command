@@ -53,6 +53,7 @@ C.abilities["wh_main_item_abilities_potion_of_strength"] = {ai="augment_melee_se
 C.abilities["wh2_dlc14_lord_abilities_tzarkan_spite_mp"] = {ai="tzarkan",cd=0,dur=0,er=0,mana=0,mc=0,minr=0,n="Tz'arkan",nf=1,rng=0,sa=true,src="active",tr=true,ty="transform",wu=3}
 
 C.units["wh_main_emp_cha_wizard_fire_0"] = {a=20,c="com",cat="inf_melee",cb=15,hp=3420,ma=25,mcp=250,md=30,men=1,rcp=0,spd=3.5}
+C.units["wh2_pro07_emp_cha_wizard_death_1"] = {a=20,c="com",cat="cavalry",cb=35,hp=3840,lg=true,ma=25,mcp=450,md=30,men=1,rcp=0,spd=7.8}
 C.units["wh_main_emp_cha_wizard_heavens_0"] = {a=20,c="com",cat="inf_melee",cb=15,hp=3420,ma=25,mcp=250,md=30,men=1,rcp=0,spd=3.5}
 C.units["wh_main_emp_cha_karl_franz_0"] = {a=100,c="com",cat="inf_melee",cb=30,hp=4288,ma=65,mcp=1100,md=45,men=1,rcp=0,spd=4}
 C.units["wh_main_emp_cha_karl_franz_1"] = {a=100,c="com",cat="war_beast",cb=90,hp=6828,lg=true,ma=56,mcp=1900,md=38,men=1,rcp=0,spd=7}

@@ -39,6 +39,9 @@
   Bjuna has a target and enough Winds, the cheaper spells leave enough Winds for it (`death_reserve`).
   `death_dry_run = true` only logs `DEATH PLAN` lines. Such a caster is no longer handed to the game AI.
 
+- **Mounted wizards run from a charge** like cavalry (`cavalry_evade`): only if they are at least 25 % faster than
+  the charger, otherwise they stay and cast.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the

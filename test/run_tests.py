@@ -935,6 +935,28 @@ def death_wizard_follows_the_spell_priorities():
 
 
 @scenario
+def mounted_wizard_runs_from_a_charge_only_when_faster():
+    """
+    write_config('engage_mode = "ai"')
+    local fast = M.add_unit(P, { name = "horse_wizard", type = "wh2_pro07_emp_cha_wizard_death_1", men = 1, is_character = true, magic = true, x = 0, z = 0, speed = 9 })
+    local slow = M.add_unit(P, { name = "slow_wizard", type = "wh2_pro07_emp_cha_wizard_death_1", men = 1, is_character = true, magic = true, x = 300, z = 0, speed = 3 })
+    local e1 = M.add_unit(E, { name = "charger", type = "wh3_main_kho_inf_chaos_warriors_0", x = 0, z = 45, speed = 5 })
+    local e2 = M.add_unit(E, { name = "charger2", type = "wh3_main_kho_inf_chaos_warriors_0", x = 300, z = 45, speed = 5 })
+    setup_done()
+    e1.target = fast; e1.moving = true; e1.idle = false
+    e2.target = slow; e2.moving = true; e2.idle = false
+    M.advance(2)
+    local fast_ev, slow_ev
+    for _, x in ipairs(M.events) do
+        if x.kind == "restore_move" and x.by == "horse_wizard" then fast_ev = x end
+        if x.kind == "restore_move" and x.by == "slow_wizard" then slow_ev = x end
+    end
+    expect(fast_ev and fast_ev.z < -30, "the faster mounted wizard runs from the charge, got " .. tostring(fast_ev and fast_ev.z))
+    expect(slow_ev == nil, "a wizard that cannot outrun the charger stays and casts")
+    """
+
+
+@scenario
 def death_wizard_uses_soulblight_and_doom_and_keeps_mana_for_bjuna():
     """
     write_config('engage_mode = "ai"')
