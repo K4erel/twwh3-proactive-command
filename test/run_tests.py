@@ -1053,7 +1053,7 @@ def heavens_wizard_wind_blast_and_isolated_thunderbolt():
 
 
 @scenario
-def comet_and_dwellers_need_a_still_target_in_a_crowd():
+def comet_needs_a_still_or_fighting_target():
     """
     write_config('engage_mode = "ai"')
     P.winds = 80
@@ -1069,11 +1069,29 @@ def comet_and_dwellers_need_a_still_target_in_a_crowd():
     big.moving = false
     mate.x = 150; mate.z = 150
     M.advance(5)
-    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a lone unit")
-    mate.x = 10; mate.z = 130
-    M.advance(5)
     local a = M.casts("comet_of_casandora")
-    expect(#a == 1 and a[1].target == "big", "Comet on the still unit inside a crowd, got " .. tostring(a[1] and a[1].target))
+    expect(#a == 1 and a[1].target == "big", "Comet on a still unit even without a crowd, got " .. tostring(a[1] and a[1].target))
+    """
+
+
+@scenario
+def thunderbolt_needs_a_still_or_fighting_armoured_target():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = { { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, cd = 42, dur = 4, targeted = true } } })
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
+    local arm = M.add_unit(E, { name = "armoured", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 150 })
+    arm.moving = true; arm.idle = false
+    setup_done()
+    M.advance(4)
+    expect(#M.casts("urannons_thunderbolt") == 0, "no Thunderbolt on a moving unit")
+    arm.moving = false; arm.melee = true
+    M.advance(4)
+    expect(#M.casts("urannons_thunderbolt") == 1, "Thunderbolt once it is fighting")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("strength at start", 1, true), "army strength is logged at the start")
     """
 
 

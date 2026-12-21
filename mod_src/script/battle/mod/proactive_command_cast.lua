@@ -619,13 +619,15 @@ local function heavens_target(name, u, snap)
     local clear = cfg.heavens_check_allies ~= false and sp.clear or 0
     local best, bscore, why
     if name == "thunder" then
-        -- defence first: a lone wizard being attacked; otherwise the most heavily armoured non-character unit
+        -- defence first: a lone wizard being attacked; otherwise the most heavily armoured non-character unit that
+        -- stands still or is locked in a fight (the bolt is slow and small: it misses a moving unit)
         local att = isolated_attacker(u, snap)
         if att then return att, "isolated and attacked" end
         for _, e in ipairs(snap.enemies) do
             if alive(e) and not enemy_is_character(e) and dist(u, e) <= reach then
                 local ar = (e.stats and e.stats.a) or 0
-                if ar >= cfg.heavens_armor_min and not (clear > 0 and ally_within(u, snap, e, clear)) then
+                if ar >= cfg.heavens_armor_min and (e.melee or not e.moving)
+                    and not (clear > 0 and ally_within(u, snap, e, clear)) then
                     local score = ar + e.men / 1000
                     if not bscore or score > bscore then best, bscore, why = e, score, "armour " .. ar end
                 end
@@ -646,16 +648,18 @@ local function heavens_target(name, u, snap)
             end
         end
     elseif name == "comet" then
-        -- lands after 7 s: only on a big unit that stands still (or is locked in a fight) inside a crowd of enemy
-        -- units; allies caught in it are accepted
+        -- lands after 7 s: only on a big unit that stands still or is locked in a fight; the one with the most
+        -- enemy units around it wins (a crowd is preferred, not required); allies caught in it are accepted
         for _, e in ipairs(snap.enemies) do
-            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach then
-                local n = crowd_around(e, snap, sp.rad)
-                if n then
-                    local score = n * 1000 + e.men
-                    if not bscore or score > bscore then
-                        best, bscore, why = e, score, string.format("%d soldiers, %d units in the crowd%s", e.men, n, e.melee and ", fighting" or ", still")
-                    end
+            if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach
+                and (e.melee or not e.moving) then
+                local n = 1
+                for _, o in ipairs(snap.enemies) do
+                    if o ~= e and alive(o) and dist(o, e) <= sp.rad then n = n + 1 end
+                end
+                local score = n * 1000 + e.men
+                if not bscore or score > bscore then
+                    best, bscore, why = e, score, string.format("%d soldiers, %d units around%s", e.men, n, e.melee and ", fighting" or ", still")
                 end
             end
         end
@@ -916,6 +920,21 @@ local function tick()
     end
     C.ui_watch = watch
 
+    -- army strength, for comparing battles: soldiers alive on both sides (enemies: the ones we can see)
+    local own, enemy, own_units, enemy_units = 0, 0, 0, 0
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do own = own + u.men; own_units = own_units + 1 end
+    end
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered then enemy = enemy + e.men; enemy_units = enemy_units + 1 end
+    end
+    local tot = { own = own, enemy = enemy, own_units = own_units, enemy_units = enemy_units, at = C.now }
+    if not C.strength_start then
+        C.strength_start = tot
+        log(1, "strength at start: yours %d soldiers in %d units, enemy %d soldiers in %d units", own, own_units, enemy, enemy_units)
+    end
+    C.strength_last = tot
+
     manage_holds(snap)
     manage_casts()
 
@@ -1016,6 +1035,11 @@ local function stop_battle(reason)
     log(1, "cast stopped (%s): holds=%d abilities used=%d (while with the game AI: %d) failed=%d",
         reason, C.stats.holds, C.stats.used, C.stats.used_by_ai, C.stats.failed)
     if #C.fx.order > 0 then log(1, "spell effects: %s", fx_summary()) end
+    local s0, s1 = C.strength_start, C.strength_last
+    if s0 and s1 then
+        log(1, "strength at end (%d s): yours %d soldiers (%d at start, %+d), enemy %d visible soldiers (%d at start, %+d)",
+            s1.at, s1.own, s0.own, s1.own - s0.own, s1.enemy, s0.enemy, s1.enemy - s0.enemy)
+    end
     flush()
 end
 

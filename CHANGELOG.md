@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Thunderbolt and Comet need a still or fighting target**: Urannon's Thunderbolt (armoured unit) and Comet of Casandora
+  are only aimed at a unit that stands still or is in melee. The Comet prefers a crowd (most enemy units around it) but
+  no longer requires one; The Dwellers Below still requires a crowd.
+- **Army strength in the log**: `strength at start` and `strength at end` (soldiers alive on both sides, enemy = visible ones)
+  so battles started from the same position can be compared.
 - **Cavalry in a fight never runs** (`cavalry_evade_melee_memory` 10 s, `cavalry_evade_min_enemy` 15 m): a cavalry unit,
   mounted shooter or mounted wizard that was in melee in the last 10 s, or has any enemy within 15 m, no longer
   pulls back from a charge.
