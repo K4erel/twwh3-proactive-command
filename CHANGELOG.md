@@ -32,6 +32,13 @@
   to the game AI and they run from a charge (`cavalry_evade`), but they never charge to defend other shooters
   and are not used as cover.
 
+- **Lore of Death casters (Amethyst wizard) cast by priority** (`death_logic = true`, cast script): the mod picks
+  and aims the spells instead of the game AI: Spirit Leech on a lord/hero, Fate of Bjuna on a unit of at least
+  `death_min_men` (25) soldiers, Soulblight on the best-defended enemy unit in melee (not lords/heroes), Doom &
+  Darkness on a unit with low morale (`death_low_morale`). Other Death spells are not cast. While Fate of
+  Bjuna has a target and enough Winds, the cheaper spells leave enough Winds for it (`death_reserve`).
+  `death_dry_run = true` only logs `DEATH PLAN` lines. Such a caster is no longer handed to the game AI.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the

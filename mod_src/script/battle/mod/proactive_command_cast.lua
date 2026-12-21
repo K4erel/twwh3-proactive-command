@@ -77,6 +77,15 @@ local DEFAULTS = {
     allow_transformations = false,
     allow_summons = true,
     allow_self_rooting = false,
+    death_logic = true,               -- Lore of Death casters (Amethyst wizard...): spells are chosen and aimed by
+                                      -- the mod (Spirit Leech > Fate of Bjuna > Soulblight > Doom & Darkness)
+                                      -- instead of being left to the game AI
+    death_dry_run = false,            -- only log what would be cast
+    death_cast_gap = 4,               -- seconds between two casts of the same caster
+    death_retry_gap = 10,             -- seconds before the same spell is ordered again if it was not used
+    death_min_men = 25,               -- Fate of Bjuna: target units with at least this many soldiers
+    death_reserve = true,             -- keep Winds of Magic for Fate of Bjuna while it has a target
+    death_low_morale = 0.4,           -- Doom & Darkness: target morale at or below this (0-1), or wavering
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -92,6 +101,9 @@ local C = {
     running = false,
     on = true,
     holds = {},           -- uid -> { planner, state, at, ordered_at, cast_at }
+    casts = {},           -- uid -> { uc, release_at } (unit controller holding a caster for a moment)
+    plan_next = {},       -- uid -> time before which the Death plan does not look again
+    attempt = {},         -- uid .. key -> time of the last order
     cool = {},            -- uid -> time before which the unit is not handed over again
     ab = {},              -- uid -> ability states read on the UI side
     seen = {},            -- uid -> key -> last 'can' state (to notice ability use)
@@ -326,6 +338,175 @@ local function wants_ai(u, snap, winds, mode)
 end
 
 --------------------------------------------------------------------------------
+-- Lore of Death: the mod chooses and aims the spells (Spirit Leech, Fate of Bjuna, Soulblight,
+-- Doom & Darkness). The decision only reads the cached ability states and the snapshot.
+--------------------------------------------------------------------------------
+
+local mode_of   -- defined further down
+
+local DEATH = {
+    leech = { key = "wh_main_spell_death_spirit_leech", mana = 8, rng = 100 },
+    bjuna = { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, rng = 100 },
+    soul = { key = "wh_main_spell_death_soulblight", mana = 7, rng = 200 },
+    doom = { key = "wh_main_spell_death_doom_and_darkness", mana = 5, rng = 200 },
+}
+local DEATH_ORDER = { "leech", "bjuna", "soul", "doom" }
+
+local function is_death_caster(uid)
+    local c = C.ab[uid]
+    if not c then return false end
+    for _, info in ipairs(c.list) do
+        for _, sp in pairs(DEATH) do
+            if info.key == sp.key then return true end
+        end
+    end
+    return false
+end
+
+local function enemy_is_character(e)
+    local st = e.stats or {}
+    if st.c then return st.c == "com" end
+    return e.men == 1
+end
+
+local function enemy_morale(e)
+    local m = try(function() return e.unit:morale() end)
+    if type(m) == "number" then
+        if m > 1 then m = m / 100 end
+        return m
+    end
+    return nil
+end
+
+-- the best target for one spell, or nil
+local function death_target(name, u, snap)
+    local sp = DEATH[name]
+    local reach = sp.rng - 5
+    local best, bscore, why
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered and dist(u, e) <= reach then
+            local score, w
+            if name == "leech" then
+                if enemy_is_character(e) then score, w = -dist(u, e), "lord/hero" end
+            elseif name == "bjuna" then
+                if not enemy_is_character(e) and e.men >= cfg.death_min_men then
+                    score, w = e.men, e.men .. " soldiers"
+                end
+            elseif name == "soul" then
+                if e.melee and not enemy_is_character(e) then
+                    local st = e.stats or {}
+                    score, w = (st.a or 0) + (st.md or 0), "in melee, defence " .. ((st.a or 0) + (st.md or 0))
+                end
+            elseif name == "doom" then
+                if not enemy_is_character(e) then
+                    local m = enemy_morale(e)
+                    if m then
+                        if m <= cfg.death_low_morale then score, w = 1 - m, string.format("morale %.0f%%", m * 100) end
+                    elseif e.wavering or (e.melee and (e.hp_frac or 1) < 0.5) then
+                        score, w = 0.5, "wavering / losing"
+                    end
+                end
+            end
+            if score and (not bscore or score > bscore) then best, bscore, why = e, score, w end
+        end
+    end
+    return best, why
+end
+
+-- returns spell name, target, reason (or nil)
+local function death_plan(u, snap, winds)
+    local c = C.ab[u.uid]
+    local ready = {}
+    local any = false
+    for _, info in ipairs(c.list) do
+        if info.aiming then return nil end   -- the player is aiming something
+        for name, sp in pairs(DEATH) do
+            if info.key == sp.key then
+                ready[name] = info.can and not info.active and (info.remaining == nil or info.remaining > 0)
+                    and (C.now - (C.attempt[u.uid .. info.key] or -100)) >= cfg.death_retry_gap
+                    and not (cfg.never_use and cfg.never_use[info.key])
+                if ready[name] then any = true end
+            end
+        end
+    end
+    if not any then return nil end
+    local bt, bwhy
+    if ready.bjuna then bt, bwhy = death_target("bjuna", u, snap) end
+    for _, name in ipairs(DEATH_ORDER) do
+        local sp = DEATH[name]
+        if ready[name] and (not winds or winds >= sp.mana) then
+            local reserved = cfg.death_reserve and name ~= "bjuna" and bt and winds and winds >= DEATH.bjuna.mana
+                and winds - sp.mana < DEATH.bjuna.mana
+            if not reserved then
+                local t, why
+                if name == "bjuna" then t, why = bt, bwhy else t, why = death_target(name, u, snap) end
+                if t then return name, t, why end
+            end
+        end
+    end
+    return nil
+end
+
+local function release_cast(uid, c)
+    pcall(function() c.uc:release_control() end)
+    C.casts[uid] = nil
+    if HOLDS[uid] == "cast" then HOLDS[uid] = nil end
+end
+
+local function manage_casts()
+    for uid, c in pairs(C.casts) do
+        if C.now >= c.release_at then release_cast(uid, c) end
+    end
+end
+
+local function run_death_plans(snap)
+    local M = main()
+    local ms = M and M.state
+    if ms then ms.plan_casters = {} end
+    for _, pa in ipairs(snap.player_armies) do
+        local winds, winds_read
+        for _, u in ipairs(pa.units) do
+            if is_death_caster(u.uid) then
+                if ms then ms.plan_casters[u.uid] = true end
+                if mode_of(u.uid) == "full" and not HOLDS[u.uid] and not C.casts[u.uid]
+                    and not u.routing and not u.shattered and not u.script_ctrl and not u.moving
+                    and (C.plan_next[u.uid] or 0) <= C.now then
+                    if not winds_read then
+                        winds_read = true
+                        winds = try(pa.army.winds_of_magic_current, pa.army)
+                        if type(winds) ~= "number" then winds = nil end
+                    end
+                    local name, target, why = death_plan(u, snap, winds)
+                    if name then
+                        local sp = DEATH[name]
+                        C.plan_next[u.uid] = C.now + cfg.death_cast_gap
+                        C.attempt[u.uid .. sp.key] = C.now
+                        if cfg.death_dry_run then
+                            log(1, "DEATH PLAN (dry run) %s: %s -> %s (%s)", u.type, name, target.type, why)
+                        else
+                            local ok, err = pcall(function()
+                                local uc = u.unit:army():create_unit_controller()
+                                uc:add_units(u.unit)
+                                C.casts[u.uid] = { uc = uc, release_at = C.now + 2.5 }
+                                HOLDS[u.uid] = "cast"
+                                uc:perform_special_ability(sp.key, target.unit)
+                            end)
+                            if ok then
+                                log(1, "DEATH PLAN %s: %s -> %s (%s, %d m, winds %s)", u.type, name, target.type, why,
+                                    dist(u, target), winds and string.format("%.0f", winds) or "?")
+                            else
+                                log(1, "DEATH PLAN FAILED %s: %s -> %s: %s", u.type, name, target.type, tostring(err))
+                                if C.casts[u.uid] then release_cast(u.uid, C.casts[u.uid]) end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+--------------------------------------------------------------------------------
 -- Handing units to the game AI and back
 --------------------------------------------------------------------------------
 
@@ -401,7 +582,7 @@ end
 -- Model-side tick (a game-clock timer of its own)
 --------------------------------------------------------------------------------
 
-local function mode_of(uid)
+mode_of = function(uid)
     local M = main()
     if M and M.mode_for then
         local m = try(M.mode_for, uid)
@@ -431,6 +612,7 @@ local function tick()
     C.ui_watch = watch
 
     manage_holds(snap)
+    manage_casts()
 
     if C.now >= C.next_summary then
         C.next_summary = C.now + 30
@@ -441,6 +623,8 @@ local function tick()
     end
 
     if not C.on or C.now < cfg.cast_start_grace_seconds then flush(); return end
+
+    if cfg.death_logic ~= false then run_death_plans(snap) end
 
     local held = 0
     for _ in pairs(C.holds) do held = held + 1 end
@@ -453,6 +637,7 @@ local function tick()
         for _, u in ipairs(pa.units) do
             local mode = mode_of(u.uid)
             if mode ~= "off" and not HOLDS[u.uid] and not C.holds[u.uid]
+                and not (cfg.death_logic ~= false and is_death_caster(u.uid))
                 and not u.routing and not u.shattered and not u.script_ctrl
                 and (C.cool[u.uid] or 0) <= C.now
                 and (cfg.cast_while_moving or not u.moving or u.melee) then
@@ -490,6 +675,7 @@ local function toggle()
     if not C.on then
         -- give units back right away
         for uid, h in pairs(C.holds) do release(uid, h, "auto-cast switched off") end
+        for uid, c in pairs(C.casts) do release_cast(uid, c) end
     end
 end
 
@@ -517,6 +703,7 @@ local function stop_battle(reason)
     if not C.running then return end
     C.running = false
     for uid, h in pairs(C.holds) do pcall(release, uid, h, "battle over") end
+    for uid, c in pairs(C.casts) do release_cast(uid, c) end
     pcall(function() bm:remove_process("proactive_command_cast_tick") end)
     pcall(function() bm:unregister_timer("proactive_command_cast_timer") end)
     pcall(function() bm:remove_real_callback("proactive_command_cast_ui") end)

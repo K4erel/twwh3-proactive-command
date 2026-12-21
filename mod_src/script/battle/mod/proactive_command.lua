@@ -1231,6 +1231,7 @@ local function run_ai_engagement(snap)
             if unit_mode(u, st) == "off" then why = "mode off"
             elseif claimed_by_other_mod(u) then why = "script/AI controlled"
             elseif st.ai then why = "with the game AI"
+            elseif S.plan_casters and S.plan_casters[u.uid] then why = "spells managed by the lore plan"
             elseif (r == "cavalry" or is_mounted_missile(u)) and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
             elseif not is_free(u, st, range > 0) then

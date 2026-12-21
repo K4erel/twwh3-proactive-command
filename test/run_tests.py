@@ -907,6 +907,60 @@ def cast_and_engage_share_units_politely():
 
 
 @scenario
+def death_wizard_follows_the_spell_priorities():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 80
+    local wiz = M.add_unit(P, { name = "wizard", type = "wh2_pro07_emp_cha_wizard_death_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_death_spirit_leech", mana = 8, cd = 32, dur = 13, targeted = true },
+            { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, cd = 52, dur = 18, targeted = true },
+            { key = "wh_main_spell_death_soulblight", mana = 7, cd = 45, dur = 20, targeted = true },
+            { key = "wh_main_spell_death_doom_and_darkness", mana = 5, cd = 43, dur = 36, targeted = true } } })
+    M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 70, z = 0 })
+    M.add_unit(E, { name = "block", type = "wh3_main_kho_inf_chaos_warriors_0", men = 100, x = 0, z = 80 })
+    M.add_unit(E, { name = "small", type = "wh3_main_kho_inf_chaos_warriors_0", men = 10, x = 0, z = 55 })
+    setup_done()
+    M.advance(3)
+    local a = M.casts("spirit_leech")
+    expect(#a == 1 and a[1].target == "lord", "Spirit Leech goes to the lord, got " .. tostring(a[1] and a[1].target))
+    M.advance(6)
+    local b = M.casts("fate_of_bjuna")
+    expect(#b == 1 and b[1].target == "block", "then Fate of Bjuna on the big unit, got " .. tostring(b[1] and b[1].target))
+    expect(#M.casts("soulblight") == 0 and #M.casts("doom") == 0, "no melee target, no low morale: nothing else is cast")
+    expect(#M.ai_events("ai_add", "wizard") == 0, "the game AI never gets the wizard")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("DEATH PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
+def death_wizard_uses_soulblight_and_doom_and_keeps_mana_for_bjuna():
+    """
+    write_config('engage_mode = "ai"')
+    P.winds = 30
+    local wiz = M.add_unit(P, { name = "wizard", type = "wh2_pro07_emp_cha_wizard_death_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_death_spirit_leech", mana = 8, cd = 32, dur = 13, targeted = true },
+            { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, cd = 52, dur = 18, targeted = true },
+            { key = "wh_main_spell_death_soulblight", mana = 7, cd = 45, dur = 20, targeted = true },
+            { key = "wh_main_spell_death_doom_and_darkness", mana = 5, cd = 43, dur = 36, targeted = true } } })
+    M.add_unit(E, { name = "tough", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 70, melee = true })
+    local weak = M.add_unit(E, { name = "weak", type = "wh3_main_kho_inf_bloodletters_0", men = 10, x = 40, z = 40 })
+    weak.wavering = true
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", x = 0, z = 65, melee = true, idle = false })
+    setup_done()
+    M.advance(3)
+    expect(#M.casts("fate_of_bjuna") == 1, "Fate of Bjuna first when there is mana and a big unit")
+    expect(#M.casts("soulblight") == 0, "mana is kept: 30 - 22 leaves 8, Soulblight (7) waits for the next turn")
+    M.advance(6)
+    expect(#M.casts("soulblight") == 1, "Soulblight goes to the melee unit once Bjuna is on cooldown")
+    M.advance(6)
+    expect(#M.casts("doom_and_darkness") == 1 or P.winds < 5, "Doom & Darkness on the wavering unit when mana allows")
+    """
+
+
+@scenario
 def cast_failure_does_not_stop_idle_units():
     """
     local kf = M.add_unit(P, { name = "karl", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 0, z = 0, idle = false,
