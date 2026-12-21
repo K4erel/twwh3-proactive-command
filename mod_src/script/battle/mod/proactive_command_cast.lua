@@ -231,16 +231,26 @@ local function ui_read_abilities(root, uid)
     return entry
 end
 
--- notice abilities that were ready a moment ago and are not now: they were used
-local function watch_use(uid, entry, type_name)
+-- notice abilities that were used. While a unit is held by a unit controller or the AI planner,
+-- the game reports EVERY ability as "cannot perform", which is not a cast: then only an ability
+-- that turns active counts. (Before this, the log showed a burst of false "USED" lines.)
+local function watch_use(uid, entry, type_name, controlled)
     local seen = C.seen[uid]
     if not seen then seen = {}; C.seen[uid] = seen end
+    local seen_active = C.seen_active and C.seen_active[uid]
+    if not C.seen_active then C.seen_active = {} end
+    if not seen_active then seen_active = {}; C.seen_active[uid] = seen_active end
     for _, info in ipairs(entry.list) do
         local A = C.catalog and C.catalog.abilities[info.key]
         if A then
             local was = seen[info.key]
+            local was_active = seen_active[info.key]
             seen[info.key] = info.can
-            if was == true and not info.can and not info.aiming then
+            seen_active[info.key] = info.active
+            local used = false
+            if info.active and was_active == false then used = true end
+            if not controlled and was == true and not info.can and not info.aiming and not info.active then used = true end
+            if used then
                 C.stats.used = C.stats.used + 1
                 local h = C.holds[uid]
                 local owner = HOLDS[uid]
@@ -266,7 +276,7 @@ local function ui_step()
         if entry then
             C.ab[uid] = entry
             local u = snap and snap.by_uid[uid]
-            watch_use(uid, entry, u and u.type)
+            watch_use(uid, entry, u and u.type, (HOLDS[uid] ~= nil) or (C.casts[uid] ~= nil) or (u and u.script_ctrl) or false)
         end
     end
 end

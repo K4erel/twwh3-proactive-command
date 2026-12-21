@@ -42,6 +42,10 @@
 - **Mounted wizards run from a charge** like cavalry (`cavalry_evade`): only if they are at least 25 % faster than
   the charger, otherwise they stay and cast.
 
+- **Fix: false `USED` log lines.** While a unit is held by a unit controller or the game AI the game reports
+  every ability as unavailable; the log took that for casts (a burst of `USED` lines). Now only an ability
+  that turns active (or, for a unit under your control, goes from ready to not ready) counts.
+
 ## v0.5.0
 
 The first version confirmed working in a real battle. In a live co-op multiplayer battle the
