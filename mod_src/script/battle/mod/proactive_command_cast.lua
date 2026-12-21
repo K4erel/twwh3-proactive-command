@@ -904,11 +904,20 @@ local function tick()
     local M = main()
     local ms = M and M.state
     if not C.running or not ms or not ms.running then return end
-    -- dedupe the two timers that call this
-    local now = clock()
-    if C.last_clock and now - C.last_clock < 0.6 then return end
-    C.last_clock = now
-    C.now = C.now + 1
+    -- dedupe the two timers that call this: once per tick of the main script (battle seconds). The real-time clock
+    -- is no use for that: at a faster game speed several battle seconds pass in 0.6 real seconds, and most ticks
+    -- (and every timer counted in C.now) ran at a third of the speed.
+    local gnow = ms.now
+    if type(gnow) == "number" then
+        if C.last_main_now and gnow <= C.last_main_now then return end
+        C.last_main_now = gnow
+        C.now = gnow
+    else
+        local now = clock()
+        if C.last_clock and now - C.last_clock < 0.6 then return end
+        C.last_clock = now
+        C.now = C.now + 1
+    end
     if ms.paused then return end
     local snap = ms.last_snap
     if not snap or (ms.now or 0) - (snap.now or -99) > 3 then return end

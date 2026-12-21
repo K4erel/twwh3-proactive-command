@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Cast script runs once per battle second at any game speed**: it was deduplicating its two timers with the real-time
+  clock, so at a faster game speed it ran at about a third of the speed (and every cast-side delay was stretched by the
+  same factor). It now follows the main script's battle time.
 - **Thunderbolt and Comet need a still or fighting target**: Urannon's Thunderbolt (armoured unit) and Comet of Casandora
   are only aimed at a unit that stands still or is in melee. The Comet prefers a crowd (most enemy units around it) but
   no longer requires one; The Dwellers Below still requires a crowd.
