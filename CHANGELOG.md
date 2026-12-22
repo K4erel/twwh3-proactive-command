@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Elspeth** (`elspeth_logic = true`): on a horse or dragon she is treated like the Warrior Priest (charges, is not
-  pulled back), on foot like a wizard. Death spells as before. Death's Timekeeper (it damages one enemy and heals
+- **Elspeth** (`elspeth_logic = true`): on a horse or dragon the mod itself charges her at enemies within 50 m (never
+  given to the game AI, not pulled back), on foot like a wizard. Death spells as before. Death's Timekeeper (it damages one enemy and heals
   her) on the best enemy unit fighting within 100 m that still has half its health. Darkwalker when she is in melee.
 - **Engineer** (`engineer_logic = true`): Restock only on a friendly missile unit (not a lord / hero) with less than
   20 % ammunition and at least 50 % of its soldiers, within 100 m, most valuable first. Mercurial Shot on the most

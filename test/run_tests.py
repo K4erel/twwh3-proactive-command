@@ -1156,7 +1156,10 @@ def mounted_elspeth_fights_and_uses_her_abilities():
     grunt.target = w
     setup_done()
     M.advance(25)
-    expect(#M.ai_events("ai_add", "elspeth") >= 1, "charges like the warrior priest")
+    expect(#M.ai_events("ai_add", "elspeth") == 0, "never given to the game AI")
+    local charges = 0
+    for _, x in ipairs(M.events) do if x.kind == "attack" and x.by == "elspeth" and x.target == "grunt" then charges = charges + 1 end end
+    expect(charges >= 1, "the mod charges her")
     expect(#M.casts("timekeeper") == 0 and #M.casts("darkwalker") == 0, "nothing without a fight")
     grunt.melee = true; grunt.z = 3; w.melee = true
     M.advance(40)

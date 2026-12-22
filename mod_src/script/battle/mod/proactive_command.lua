@@ -106,8 +106,8 @@ local DEFAULTS = {
     cavalry_evade_distance = 50,      -- metres
     cavalry_evade_melee_memory = 10,  -- a unit that fought in the last N seconds never runs from the fight
     cavalry_evade_min_enemy = 15,     -- ...nor when any enemy is already this close (metres): it is in the fight
-    elspeth_logic = true,             -- Elspeth on a horse / dragon is treated like a melee character, on foot like
-                                      -- a wizard
+    elspeth_logic = true,             -- Elspeth on a horse / dragon is charged into melee by the mod (never given to the
+                                      -- game AI), on foot like a wizard
     engineer_logic = true,            -- Engineer: shoots the enemy missile unit with the most armour within his own
                                       -- range (else the most armoured enemy), takes cover / flees like a missile unit
     hunter_logic = true,              -- Witch Hunter: runs straight into melee with the enemy lords / heroes (only
@@ -1282,9 +1282,11 @@ local function hunter_order(u, st, what, fn)
     st.engaged_at = S.now
     if ok then
         schedule_release(st, 1)
-        log(1, "%s %s: %s", ENGINEERS[u.type] and "ENGINEER" or "HUNTER", u.type, what)
+        log(1, "%s %s: %s", ENGINEERS[u.type] and "ENGINEER" or MOUNTED_ELSPETH[u.type] and "ELSPETH" or "HUNTER",
+            u.type, what)
     else
-        log(1, "%s FAILED %s: %s: %s", ENGINEERS[u.type] and "ENGINEER" or "HUNTER", u.type, what, tostring(err))
+        log(1, "%s FAILED %s: %s: %s", ENGINEERS[u.type] and "ENGINEER" or MOUNTED_ELSPETH[u.type] and "ELSPETH" or "HUNTER",
+            u.type, what, tostring(err))
     end
 end
 
@@ -1394,14 +1396,45 @@ local function engineer_step(u, st, snap)
     end)
 end
 
+-- Mounted Elspeth: the mod charges her itself. The game AI is not used, so it cannot spend her limited abilities.
+local function elspeth_step(u, st, snap)
+    local ours = st.hunt and u.target_uid == st.hunt.uid
+    if u.melee or not (u.idle or ours) then return end
+    local range = (cfg.ai_trigger_range or 0) > 0 and cfg.ai_trigger_range or 50
+    local cur = ours and snap.by_uid[st.hunt.uid]
+    if cur and not cur.routing and not cur.shattered and dist(u, cur) <= range then return end
+    local best, bd
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered then
+            local d = dist(u, e)
+            if d <= range and (not bd or d < bd) then best, bd = e, d end
+        end
+    end
+    if not best then
+        if cur and dist(u, cur) > range then
+            hunter_stop(u, st, string.format("%s is now %d m away -> stops", tostring(cur.type), dist(u, cur)))
+        end
+        return
+    end
+    if S.now - (st.hunt_at or -100) < 4 or (u.hp_frac or 1) < (cfg.min_hp_to_engage or 0.25) then return end
+    st.hunt = { uid = best.uid }
+    st.hunt_at = S.now
+    hunter_order(u, st, string.format("charges %s, %d m", best.type, bd), function(uc)
+        pcall(function() uc:melee(true) end)
+        uc:attack_unit(best.unit, true, true)
+    end)
+end
+
 local function hunt(snap)
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
-            if is_hunter(u) or is_engineer(u) then
+            if is_hunter(u) or is_engineer(u) or is_fighting_elspeth(u) then
                 local st = unit_state(u.uid)
                 if not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off" and not u.guard
                     and not u.routing and not u.shattered and not claimed_by_other_mod(u) then
-                    if is_engineer(u) then engineer_step(u, st, snap) else hunter_step(u, st, snap) end
+                    if is_engineer(u) then engineer_step(u, st, snap)
+                    elseif is_hunter(u) then hunter_step(u, st, snap)
+                    else elspeth_step(u, st, snap) end
                 end
             end
         end
@@ -1422,7 +1455,8 @@ local function run_ai_engagement(snap)
             elseif st.ai then why = "with the game AI"
             elseif is_hunter(u) then why = "witch hunter rules"
             elseif is_engineer(u) then why = "engineer rules"
-            elseif S.plan_casters and S.plan_casters[u.uid] and not is_fighting_elspeth(u) then why = "spells managed by the lore plan"
+            elseif is_fighting_elspeth(u) then why = "Elspeth rules"
+            elseif S.plan_casters and S.plan_casters[u.uid] then why = "spells managed by the lore plan"
             elseif (r == "cavalry" or is_mounted_missile(u)) and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
             elseif not is_free(u, st, range > 0) then
