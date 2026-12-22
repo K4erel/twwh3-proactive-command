@@ -1113,6 +1113,37 @@ def warrior_priest_charges_and_prays():
 
 
 @scenario
+def engineer_shoots_restocks_and_uses_mercurial_shot():
+    """
+    write_config('engage_mode = "ai"')
+    local w = M.add_unit(P, { name = "engineer", type = "wh3_dlc25_emp_cha_engineer", men = 1, is_character = true, x = 0, z = 0,
+        missile_range = 130, ammo = 20, speed = 3.4,
+        abilities = { { key = "wh2_dlc17_hero_abilities_more_powder_generic", cd = 60, dur = 10, targeted = true },
+            { key = "wh3_dlc25_character_abilities_mercurial_shot", cd = 90, targeted = true } } })
+    local dry = M.add_unit(P, { name = "dry", type = "wh_main_emp_inf_handgunners", men = 90, x = 30, z = 0, missile_range = 130, ammo = 20 })
+    dry.ammo = 2
+    local few = M.add_unit(P, { name = "few", type = "wh_main_emp_inf_handgunners", men = 30, men0 = 90, x = -30, z = 0, missile_range = 130, ammo = 20 })
+    few.ammo = 1
+    local soft = M.add_unit(E, { name = "bows", type = "wh3_main_kho_inf_marauder_archers", men = 100, x = 0, z = 80, missile_range = 150, ammo = 20 })
+    local hard = M.add_unit(E, { name = "quarrellers", type = "wh_main_emp_inf_handgunners", men = 90, x = 20, z = 90, missile_range = 120, ammo = 20 })
+    local far = M.add_unit(E, { name = "far", type = "wh_main_emp_inf_handgunners", men = 90, x = 0, z = 400, missile_range = 120, ammo = 20 })
+    setup_done()
+    M.advance(30)
+    local restock = M.casts("more_powder")
+    expect(#restock == 1 and restock[1].target == "dry", "restocks the dry unit, not the decimated one, once")
+    local shot = M.casts("mercurial")
+    expect(#shot == 1 and (shot[1].target == "quarrellers" or shot[1].target == "bows"), "Mercurial Shot on a unit in range")
+    local attacks = {}
+    for _, x in ipairs(M.events) do if x.kind == "attack" and x.by == "engineer" then attacks[#attacks + 1] = x end end
+    expect(#attacks >= 1 and attacks[#attacks].target == "quarrellers", "shoots the armoured missile unit in range, got "
+        .. tostring(attacks[#attacks] and attacks[#attacks].target))
+    expect(#M.ai_events("ai_add", "engineer") == 0, "never given to the game AI")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("ENGINEER", 1, true) and not log:find("ERROR", 1, true) and not log:find("FAILED", 1, true), "no errors")
+    """
+
+
+@scenario
 def witch_hunter_charges_lords_and_stands_or_flees():
     """
     write_config('engage_mode = "ai"')

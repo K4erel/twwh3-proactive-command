@@ -106,6 +106,8 @@ local DEFAULTS = {
     cavalry_evade_distance = 50,      -- metres
     cavalry_evade_melee_memory = 10,  -- a unit that fought in the last N seconds never runs from the fight
     cavalry_evade_min_enemy = 15,     -- ...nor when any enemy is already this close (metres): it is in the fight
+    engineer_logic = true,            -- Engineer: shoots the enemy missile unit with the most armour within his own
+                                      -- range (else the most armoured enemy), takes cover / flees like a missile unit
     hunter_logic = true,              -- Witch Hunter: runs straight into melee with the enemy lords / heroes (only
                                       -- them). Charged by another unit, he flees if clearly faster
                                       -- (shelter_min_speed_ratio), else he stands his ground
@@ -375,6 +377,7 @@ local function snapshot_unit(unit, side, player_alliance, catalog)
         x = pos:get_x(),
         z = pos:get_z(),
         men = men,
+        men0 = try(unit.initial_number_of_men, unit),
         hp_frac = try(unit.unary_hitpoints, unit) or 1,
         melee = try(unit.is_in_melee, unit) or false,
         moving = try(unit.is_moving, unit) or false,
@@ -400,6 +403,9 @@ local function snapshot_unit(unit, side, player_alliance, catalog)
     u.missile_unit = mrange > 0 and start_ammo > 0
     u.ammo_ratio = start_ammo > 0 and ammo / start_ammo or 0
     u.has_ammo = ammo > 0
+    S.men0 = S.men0 or {}
+    S.men0[u.uid] = math.max(u.men0 or 0, S.men0[u.uid] or 0, men)
+    u.men_frac = men / S.men0[u.uid]
     u.missile_range = mrange
     local tgt = try(unit.current_target, unit)
     u.target_uid = tgt and tonumber(try(tgt.unique_ui_id, tgt)) or nil
@@ -1062,13 +1068,21 @@ end
 -- A missile unit that an enemy is about to charge steps back behind an idle friendly melee unit
 -- (which the game AI then takes on as soon as the enemy is within ai_trigger_range of it), or,
 -- without one, pulls back a little.
+-- Engineer: a shooter. Listed here because the shelter rule (missile units) applies to him too.
+local ENGINEERS = {
+    wh3_dlc25_emp_cha_engineer = true, wh3_dlc25_emp_cha_engineer_warhorse = true,
+    wh3_dlc25_emp_cha_engineer_mechanical_steed = true, wh3_dlc25_emp_cha_master_engineer = true,
+    wh3_dlc25_emp_cha_master_engineer_warhorse = true, wh3_dlc25_emp_cha_master_engineer_mechanical_steed = true,
+}
+local function is_engineer(u) return cfg.engineer_logic ~= false and ENGINEERS[u.type] == true end
+
 local function shelter_missiles(snap)
     if cfg.shelter_missiles == false then return end
     local trigger = cfg.shelter_trigger or 60
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
             local st = unit_state(u.uid)
-            if role(u) == "missile" and not is_mounted_missile(u) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+            if (role(u) == "missile" and not is_mounted_missile(u) or is_engineer(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
                 and S.now >= (st.next_issue or 0) and S.now - (st.shelter_at or -100) >= 10 then
@@ -1257,9 +1271,9 @@ local function hunter_order(u, st, what, fn)
     st.engaged_at = S.now
     if ok then
         schedule_release(st, 1)
-        log(1, "HUNTER %s: %s", u.type, what)
+        log(1, "%s %s: %s", ENGINEERS[u.type] and "ENGINEER" or "HUNTER", u.type, what)
     else
-        log(1, "HUNTER FAILED %s: %s: %s", u.type, what, tostring(err))
+        log(1, "%s FAILED %s: %s: %s", ENGINEERS[u.type] and "ENGINEER" or "HUNTER", u.type, what, tostring(err))
     end
 end
 
@@ -1332,14 +1346,51 @@ local function hunter_step(u, st, snap)
     end)
 end
 
+-- Engineer: shoot from where he stands (never walk into the enemy army for a target).
+local function engineer_step(u, st, snap)
+    local ours = st.hunt and u.target_uid == st.hunt.uid
+    if u.melee or S.now < (st.next_issue or 0) or S.now - (st.shelter_at or -100) < 8 then return end
+    local range = u.missile_range or 0
+    local cur = ours and snap.by_uid[st.hunt.uid]
+    if cur and dist(u, cur) > range then
+        hunter_stop(u, st, string.format("%s is out of range -> stops", tostring(cur.type)))
+        return
+    end
+    if not u.has_ammo or not (u.idle or ours) or S.now - (st.hunt_at or -100) < 4 then return end
+    local best, bscore
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered then
+            local d = dist(u, e)
+            if e.target_uid == u.uid and not (e.missile_unit and e.has_ammo)
+                and d <= (cfg.shelter_trigger or 60) then return end   -- being charged: the shelter rule decides
+            if d <= range then
+                -- missile units first, then armour, then the nearest
+                local score = (e.missile_unit and 100000 or 0) + ((e.stats and e.stats.a) or 0) * 1000 - d
+                if not bscore or score > bscore then best, bscore = e, score end
+            end
+        end
+    end
+    if not best or (cur and best == cur) then return end
+    -- keep the current target unless the new one is clearly better
+    if cur and not cur.routing and not cur.shattered and (cur.missile_unit or not best.missile_unit)
+        and ((cur.stats and cur.stats.a) or 0) >= ((best.stats and best.stats.a) or 0) then return end
+    st.hunt = { uid = best.uid }
+    st.hunt_at = S.now
+    hunter_order(u, st, string.format("shoots %s (%s, armour %d), %d m", best.type,
+        best.missile_unit and "missile unit" or "no missile unit in range", (best.stats and best.stats.a) or 0,
+        dist(u, best)), function(uc)
+        uc:attack_unit(best.unit, true, false)
+    end)
+end
+
 local function hunt(snap)
     for _, pa in ipairs(snap.player_armies) do
         for _, u in ipairs(pa.units) do
-            if is_hunter(u) then
+            if is_hunter(u) or is_engineer(u) then
                 local st = unit_state(u.uid)
                 if not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off" and not u.guard
                     and not u.routing and not u.shattered and not claimed_by_other_mod(u) then
-                    hunter_step(u, st, snap)
+                    if is_engineer(u) then engineer_step(u, st, snap) else hunter_step(u, st, snap) end
                 end
             end
         end
@@ -1359,6 +1410,7 @@ local function run_ai_engagement(snap)
             elseif claimed_by_other_mod(u) then why = "script/AI controlled"
             elseif st.ai then why = "with the game AI"
             elseif is_hunter(u) then why = "witch hunter rules"
+            elseif is_engineer(u) then why = "engineer rules"
             elseif S.plan_casters and S.plan_casters[u.uid] then why = "spells managed by the lore plan"
             elseif (r == "cavalry" or is_mounted_missile(u)) and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"

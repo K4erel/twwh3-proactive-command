@@ -5,7 +5,8 @@ Marteau et Bouclier de foi si un autre allié est au corps à corps dans le rayo
 corps à corps ; bouton pressé côté UI (`PerformAbilityForOwner`). Essais utilisateur : sorcier à cheval bien meilleur qu'à pied
 (Mort 131, Cieux 128, Vie 160 soldats restants sur 287 ; une bataille chacun).
 
-**Répurgateur implémenté** (`hunter_logic`, pas encore testé en jeu) : `hunt` dans le script principal (charge au CaC les seigneurs/héros
+**Répurgateur implémenté** (`hunter_logic`, pas encore testé en jeu) : Ingénieur (restock, tir mercuriel, tir sur la ligne ennemie la plus
+blindée) ajouté, non testé en jeu. `hunt` dans le script principal (charge au CaC les seigneurs/héros
 uniquement ; chargé par une autre unité, fuit s'il est 25 % plus rapide, sinon reste), Accusation (table `HUNTER`) et Glissant (table `PRAYERS`) dans le script de sorts.
 Prêtre guerrier vérifié en jeu : 11 `PRIEST` sur 11 suivis du `USED`, y compris pendant qu'il est tenu par l'IA.
 

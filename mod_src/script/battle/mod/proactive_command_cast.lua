@@ -114,6 +114,11 @@ local DEFAULTS = {
     hunter_logic = true,              -- Witch Hunter: Accusation on the best enemy unit (no lord / hero) in melee,
                                       -- Slippery on himself when he is in melee
     hunter_dry_run = false,           -- only log what would be cast
+    engineer_logic = true,            -- Engineer: Restock and Mercurial Shot are cast by the mod (limited uses)
+    engineer_dry_run = false,         -- only log what would be cast
+    engineer_restock_ammo = 0.2,      -- Restock: a friendly missile unit with less ammunition left than this...
+    engineer_restock_men = 0.5,       -- ...and at least this share of its soldiers (never a lord / hero)
+    engineer_shot_min_men = 16,       -- Mercurial Shot: only units of at least this many soldiers (more than 15)
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -731,8 +736,49 @@ local function hunter_plan(u, snap, winds)
     return plan_from(HUNTER, { "accusation" }, hunter_target, u, snap, winds)
 end
 
+-- Engineer: both abilities have few uses. Restock goes on the most valuable friendly shooter that is nearly out of
+-- ammunition and still worth it; Mercurial Shot on the strongest enemy unit (not a single model) he can see in range.
+local ENGINEER = {
+    restock = { key = "wh2_dlc17_hero_abilities_more_powder_generic", mana = 0, rng = 100, lock = 40, friendly = true },
+    restock_school = { key = "wh3_dlc25_abilities_restock_gunnery_school", mana = 0, rng = 100, lock = 40, friendly = true },
+    restock_powder = { key = "wh2_dlc11_hero_abilities_more_powder", mana = 0, rng = 100, lock = 40, friendly = true },
+    shot = { key = "wh3_dlc25_character_abilities_mercurial_shot", mana = 0, rng = 130 },
+}
+
+local function engineer_target(name, u, snap)
+    local sp = ENGINEER[name]
+    local best, bscore, why
+    if sp.friendly then
+        for _, f in ipairs(snap.friends) do
+            if f.uid ~= u.uid and alive(f) and f.missile_unit and not enemy_is_character(f)
+                and (f.ammo_ratio or 1) < cfg.engineer_restock_ammo
+                and (f.men_frac or 1) >= cfg.engineer_restock_men
+                and dist(u, f) <= sp.rng - 5 and (C.tlock[f.uid .. sp.key] or -1) <= C.now then
+                local v = friend_value(f)
+                if not bscore or v > bscore then
+                    best, bscore = f, v
+                    why = string.format("ammo %.0f%%, soldiers %.0f%%", (f.ammo_ratio or 0) * 100, (f.men_frac or 1) * 100)
+                end
+            end
+        end
+    else
+        for _, e in ipairs(snap.enemies) do
+            if alive(e) and e.men >= cfg.engineer_shot_min_men and dist(u, e) <= sp.rng - 5 then
+                local v = friend_value(e)
+                if not bscore or v > bscore then best, bscore, why = e, v, e.men .. " soldiers, strongest in range" end
+            end
+        end
+    end
+    return best, why
+end
+
+local function engineer_plan(u, snap, winds)
+    return plan_from(ENGINEER, { "restock", "restock_school", "restock_powder", "shot" }, engineer_target, u, snap, winds)
+end
+
 -- lores whose casters are driven by the mod: detected by one of their spells
 local LORES = {
+    { id = "engineer", label = "ENGINEER", spells = ENGINEER, plan = engineer_plan, flag = "engineer_logic", dry = "engineer_dry_run" },
     { id = "death", label = "DEATH", spells = DEATH, plan = death_plan, flag = "death_logic", dry = "death_dry_run" },
     { id = "heavens", label = "HEAVENS", spells = HEAVENS, plan = heavens_plan, flag = "heavens_logic", dry = "heavens_dry_run" },
     { id = "hunter", label = "HUNTER", spells = HUNTER, plan = hunter_plan, flag = "hunter_logic", dry = "hunter_dry_run" },

@@ -58,7 +58,7 @@ function M.add_unit(army, def)
     M.uid_seq = M.uid_seq + 1
     local u = setmetatable({
         uid = M.uid_seq, name = def.name or def.type, type_key = def.type, _army = army,
-        x = def.x or 0, z = def.z or 0, y = 0, men = def.men or 100, hp = def.hp or 1,
+        x = def.x or 0, z = def.z or 0, y = 0, men = def.men or 100, men0 = def.men0 or def.men or 100, hp = def.hp or 1,
         melee = def.melee or false, moving = def.moving or false, moving_fast = def.moving_fast or false,
         idle = def.idle ~= false, routing = false, shattered = false, wavering = false,
         flying = false, fly = false, under_fire = def.under_fire or false,
@@ -77,6 +77,7 @@ function M.add_unit(army, def)
 end
 function UnitMT:unique_ui_id() return self.uid end
 function UnitMT:number_of_men_alive() return self.men end
+function UnitMT:initial_number_of_men() return self.men0 end
 function UnitMT:is_leaving_battle() return false end
 function UnitMT:is_valid_target() return self.men > 0 end
 function UnitMT:position() return newvec(self.x, self.y, self.z) end

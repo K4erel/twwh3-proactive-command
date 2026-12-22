@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Engineer** (`engineer_logic = true`): Restock only on a friendly missile unit (not a lord / hero) with less than
+  20 % ammunition and at least 50 % of its soldiers, within 100 m, most valuable first. Mercurial Shot on the most
+  valuable visible enemy unit of more than 15 soldiers within 130 m. He shoots the enemy missile unit with the most
+  armour within his own range (else the most armoured enemy), and takes cover / flees like a missile unit.
 - **Witch Hunter** (`hunter_logic = true`): no longer handed to the game AI. He runs into melee with an enemy lord
   or hero within `hunter_engage_range` 75 m (and stops if that one moves further away), and attacks nothing else. Charged by another unit (within `hunter_retreat_trigger` 35 m),
   he flees `hunter_retreat_distance` 40 m if at least `shelter_min_speed_ratio` (25 %) faster, else he stays where
