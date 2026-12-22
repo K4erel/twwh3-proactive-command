@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Heavens plan reworked**: Urannon's Thunderbolt and Wind Blast are no longer cast (they spent the Winds of Magic for
+  little). Order is now Chain Lightning > Comet of Casandora > **Curse of the Midnight Wind** (a hex, aimed at the enemy
+  unit with the most fighting enemy units within `heavens_curse_radius` 25 m, at least `heavens_curse_min_units` 2).
+  `heavens_hold_mana` (default on): when a better spell has a target but the Winds of Magic are too low, the cheaper
+  spells after it wait, so the mana can build up for Chain Lightning / the Comet.
 - **Cast script runs once per battle second at any game speed**: it was deduplicating its two timers with the real-time
   clock, so at a faster game speed it ran at about a third of the speed (and every cast-side delay was stretched by the
   same factor). It now follows the main script's battle time.

@@ -95,15 +95,16 @@ local DEFAULTS = {
     life_regrowth_hp = 0.30,          -- Regrowth: ally at or below this fraction of health
     life_friendly_clearance = 30,     -- The Dwellers Below: no ally within this distance (m) of the target (0 = ignore)
     heavens_logic = true,             -- Lore of Heavens casters (Celestial Wizard...): spells are chosen and aimed by the
-                                      -- mod (Urannon's Thunderbolt > Chain Lightning > Comet of Casandora > Wind Blast)
+                                      -- mod (Chain Lightning > Comet of Casandora > Curse of the Midnight Wind);
+                                      -- Urannon's Thunderbolt and Wind Blast are not cast
     heavens_dry_run = false,          -- only log what would be cast
-    heavens_armor_min = 60,           -- Urannon's Thunderbolt: target armour at or above this (not lords/heroes)
     heavens_chain_max_width = 25,     -- Chain Lightning: target frontage (m) at or below this = a tight unit
     heavens_chain_min_men = 15,       -- ...and at least this many soldiers
-    heavens_adjacent = 25,            -- Wind Blast: another enemy unit within this distance counts as "side by side"
-    aoe_cluster_min = 2,              -- Comet of Casandora / The Dwellers Below: target must be still (or fighting) and
-                                      -- have at least this many enemy units (itself included) within the spell radius
-    heavens_check_allies = true,      -- never aim an attack spell near an ally (distance per spell)
+    heavens_curse_radius = 25,        -- Curse of the Midnight Wind: enemy units fighting within this distance of the target
+    heavens_curse_min_units = 2,      -- ...at least this many fighting enemy units (itself included)
+    heavens_hold_mana = true,         -- a ready spell with a target that lacks mana blocks the cheaper spells after it
+                                      -- (so the Winds of Magic can build up for Chain Lightning / the Comet)
+    heavens_check_allies = true,      -- Chain Lightning: never aimed near an ally
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -571,27 +572,37 @@ local function life_target(name, u, snap)
 end
 
 -- the spells of one lore that are ready, then the first one (in the lore's order) with a target
-local function plan_from(spells, order, target_fn, u, snap, winds)
+local function plan_from(spells, order, target_fn, u, snap, winds, hold_mana)
     local c = C.ab[u.uid]
     local ready = {}
+    local mana_short = {}   -- off cooldown (by our own count) but the game says "cannot": the Winds of Magic are too low
     local any = false
     for _, info in ipairs(c.list) do
         if info.aiming then return nil end   -- the player is aiming something
         for name, sp in pairs(spells) do
             if info.key == sp.key then
-                ready[name] = info.can and not info.active and (info.remaining == nil or info.remaining > 0)
-                    and (C.now - (C.attempt[u.uid .. info.key] or -100)) >= cfg.death_retry_gap
+                local free = not info.active and (info.remaining == nil or info.remaining > 0)
                     and not (cfg.never_use and cfg.never_use[info.key])
+                ready[name] = info.can and free
+                    and (C.now - (C.attempt[u.uid .. info.key] or -100)) >= cfg.death_retry_gap
                 if ready[name] then any = true end
+                if hold_mana and free and not info.can and winds and sp.cd and winds < sp.mana
+                    and (C.now - (C.attempt[u.uid .. info.key] or -1e9)) >= sp.cd + 1 then
+                    mana_short[name] = true
+                end
             end
         end
     end
-    if not any then return nil end
+    if not any and not next(mana_short) then return nil end
     for _, name in ipairs(order) do
         local sp = spells[name]
-        if ready[name] and (not winds or winds >= sp.mana) then
+        if ready[name] or mana_short[name] then
             local t, why = target_fn(name, u, snap)
-            if t then return name, t, why end
+            if t then
+                if ready[name] and (not winds or winds >= sp.mana) then return name, t, why end
+                -- a better spell has a target but not enough mana yet: keep the Winds of Magic for it
+                if hold_mana then return nil end
+            end
         end
     end
     return nil
@@ -606,34 +617,18 @@ end
 --------------------------------------------------------------------------------
 
 local HEAVENS = {
-    thunder = { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, rng = 300, clear = 15 },
-    chain = { key = "wh_main_spell_heavens_chain_lightning", mana = 14, rng = 150, clear = 30 },
-    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, rad = 28 },   -- 7 s to land
-    wind = { key = "wh_main_spell_heavens_wind_blast", mana = 5, rng = 100, clear = 20 },
+    chain = { key = "wh_main_spell_heavens_chain_lightning", mana = 14, rng = 150, clear = 30, cd = 50 },
+    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, rad = 28, cd = 49 },   -- 7 s to land
+    curse = { key = "wh_main_spell_heavens_curse_of_the_midnight_wind", mana = 8, rng = 200, cd = 38 },
 }
-local HEAVENS_ORDER = { "thunder", "chain", "comet", "wind" }
+local HEAVENS_ORDER = { "chain", "comet", "curse" }
 
 local function heavens_target(name, u, snap)
     local sp = HEAVENS[name]
     local reach = sp.rng - 5
     local clear = cfg.heavens_check_allies ~= false and sp.clear or 0
     local best, bscore, why
-    if name == "thunder" then
-        -- defence first: a lone wizard being attacked; otherwise the most heavily armoured non-character unit that
-        -- stands still or is locked in a fight (the bolt is slow and small: it misses a moving unit)
-        local att = isolated_attacker(u, snap)
-        if att then return att, "isolated and attacked" end
-        for _, e in ipairs(snap.enemies) do
-            if alive(e) and not enemy_is_character(e) and dist(u, e) <= reach then
-                local ar = (e.stats and e.stats.a) or 0
-                if ar >= cfg.heavens_armor_min and (e.melee or not e.moving)
-                    and not (clear > 0 and ally_within(u, snap, e, clear)) then
-                    local score = ar + e.men / 1000
-                    if not bscore or score > bscore then best, bscore, why = e, score, "armour " .. ar end
-                end
-            end
-        end
-    elseif name == "chain" then
+    if name == "chain" then
         -- a tight unit (small frontage, many soldiers): the spell hits a small area
         for _, e in ipairs(snap.enemies) do
             if alive(e) and not enemy_is_character(e) and e.men >= cfg.heavens_chain_min_men and dist(u, e) <= reach then
@@ -663,16 +658,17 @@ local function heavens_target(name, u, snap)
                 end
             end
         end
-    elseif name == "wind" then
-        -- the enemy unit with the most other enemy units right next to it
+    elseif name == "curse" then
+        -- a hex on a group of enemy units that are fighting: the unit with the most fighting enemy units around it
         for _, e in ipairs(snap.enemies) do
-            if alive(e) and not enemy_is_character(e) and dist(u, e) <= reach
-                and not (clear > 0 and ally_within(u, snap, e, clear)) then
-                local n = 0
+            if alive(e) and e.melee and dist(u, e) <= reach then
+                local n = 1
                 for _, o in ipairs(snap.enemies) do
-                    if o ~= e and alive(o) and dist(o, e) <= cfg.heavens_adjacent then n = n + 1 end
+                    if o ~= e and alive(o) and o.melee and dist(o, e) <= cfg.heavens_curse_radius then n = n + 1 end
                 end
-                if n >= 1 and (not bscore or n > bscore) then best, bscore, why = e, n, n .. " units side by side" end
+                if n >= (cfg.heavens_curse_min_units or 2) and (not bscore or n > bscore) then
+                    best, bscore, why = e, n, n .. " enemy units fighting"
+                end
             end
         end
     end
@@ -680,7 +676,7 @@ local function heavens_target(name, u, snap)
 end
 
 local function heavens_plan(u, snap, winds)
-    return plan_from(HEAVENS, HEAVENS_ORDER, heavens_target, u, snap, winds)
+    return plan_from(HEAVENS, HEAVENS_ORDER, heavens_target, u, snap, winds, cfg.heavens_hold_mana ~= false)
 end
 
 -- lores whose casters are driven by the mod: detected by one of their spells

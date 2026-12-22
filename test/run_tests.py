@@ -1001,6 +1001,7 @@ def heavens_wizard_follows_the_spell_priorities():
             { key = "wh_main_spell_heavens_chain_lightning", mana = 14, cd = 50, dur = 20, targeted = true },
             { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, cd = 49, dur = 7, targeted = true },
             { key = "wh_main_spell_heavens_wind_blast", mana = 5, cd = 32, dur = 2, targeted = true },
+            { key = "wh_main_spell_heavens_curse_of_the_midnight_wind", mana = 8, cd = 38, dur = 25, targeted = true },
             { key = "wh_main_spell_heavens_harmonic_convergence", mana = 5, cd = 30, dur = 27, targeted = true } } })
     M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
     M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 70, z = 0 })
@@ -1012,43 +1013,44 @@ def heavens_wizard_follows_the_spell_priorities():
     M.add_unit(E, { name = "wide_mate", type = "wh3_main_kho_inf_bloodletters_0", men = 10, x = 110, z = 135 })
     setup_done()
     M.advance(3)
-    local a = M.casts("urannons_thunderbolt")
-    expect(#a == 1 and a[1].target == "armoured", "Thunderbolt on the armoured non-character unit, got " .. tostring(a[1] and a[1].target))
-    M.advance(5)
     local b = M.casts("chain_lightning")
-    expect(#b == 1 and b[1].target == "tight", "then Chain Lightning on the tight unit, got " .. tostring(b[1] and b[1].target))
+    expect(#b == 1 and b[1].target == "tight", "Chain Lightning first, on the tight unit, got " .. tostring(b[1] and b[1].target))
     M.advance(5)
     local c = M.casts("comet_of_casandora")
-    expect(#c == 1 and c[1].target == "wide", "then the Comet on the biggest unit, got " .. tostring(c[1] and c[1].target))
+    expect(#c == 1 and c[1].target == "wide", "then the Comet on a still unit, got " .. tostring(c[1] and c[1].target))
+    expect(#M.casts("urannons_thunderbolt") == 0 and #M.casts("wind_blast") == 0, "Thunderbolt and Wind Blast are never cast")
     expect(#M.casts("harmonic_convergence") == 0, "Harmonic Convergence is never cast")
     expect(#M.ai_events("ai_add", "celestial") == 0, "the game AI never gets the wizard")
     local log = io.open("proactive_command_log.txt"):read("*a")
     expect(log:find("HEAVENS PLAN", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
-    expect(log:find("RESULT HEAVENS urannons", 1, true) == nil and log:find("RESULT HEAVENS thunder", 1, true), "spell effect is reported")
+    expect(log:find("RESULT HEAVENS chain", 1, true), "spell effect is reported")
     """
 
 
 @scenario
-def heavens_wizard_wind_blast_and_isolated_thunderbolt():
+def heavens_curse_goes_to_a_group_in_combat_and_mana_is_kept_for_better_spells():
     """
     write_config('engage_mode = "ai"')
-    P.winds = 40
+    P.winds = 9
     local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
         abilities = {
-            { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, cd = 42, dur = 4, targeted = true },
-            { key = "wh_main_spell_heavens_wind_blast", mana = 5, cd = 32, dur = 2, targeted = true } } })
-    local ally = M.add_unit(P, { name = "near", type = "wh_main_emp_inf_swordsmen", men = 60, x = 200, z = 0 })
-    M.add_unit(E, { name = "a", type = "wh_main_emp_inf_swordsmen", men = 30, x = 0, z = 80 })
-    M.add_unit(E, { name = "b", type = "wh_main_emp_inf_swordsmen", men = 30, x = 15, z = 85 })
+            { key = "wh_main_spell_heavens_chain_lightning", mana = 14, cd = 50, dur = 20, targeted = true },
+            { key = "wh_main_spell_heavens_curse_of_the_midnight_wind", mana = 8, cd = 38, dur = 25, targeted = true } } })
+    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60, melee = true, idle = false })
+    local f1 = M.add_unit(E, { name = "fight1", type = "wh3_main_kho_inf_chaos_warriors_0", men = 20, x = 0, z = 100, melee = true })
+    local f2 = M.add_unit(E, { name = "fight2", type = "wh3_main_kho_inf_chaos_warriors_0", men = 20, x = 10, z = 105, melee = true })
+    local tight = M.add_unit(E, { name = "tight", type = "wh3_main_kho_inf_bloodletters_0", men = 40, x = 100, z = 100 })
+    tight.width = 12
     setup_done()
     M.advance(4)
-    expect(#M.casts("wind_blast") == 1, "Wind Blast on enemy units side by side")
-    expect(#M.casts("urannons_thunderbolt") == 0, "no armoured target, wizard not attacked: no Thunderbolt")
-    local atk = M.add_unit(E, { name = "attacker", type = "wh_main_emp_inf_swordsmen", men = 20, x = 0, z = 20 })
-    atk.target = wiz; atk.moving = true; atk.idle = false
-    M.advance(5)
-    local a = M.casts("urannons_thunderbolt")
-    expect(#a == 1 and a[1].target == "attacker", "isolated and attacked: Thunderbolt on the attacker, got " .. tostring(a[1] and a[1].target))
+    expect(#M.casts("chain_lightning") == 0, "not enough mana for Chain Lightning yet")
+    expect(#M.casts("curse_of_the_midnight_wind") == 0, "the curse waits: the Winds of Magic are kept for Chain Lightning")
+    P.winds = 30
+    M.advance(4)
+    expect(#M.casts("chain_lightning") == 1, "Chain Lightning once there is mana")
+    M.advance(6)
+    local a = M.casts("curse_of_the_midnight_wind")
+    expect(#a == 1 and (a[1].target == "fight1" or a[1].target == "fight2"), "then the curse on enemies in combat, got " .. tostring(a[1] and a[1].target))
     """
 
 
@@ -1071,27 +1073,6 @@ def comet_needs_a_still_or_fighting_target():
     M.advance(5)
     local a = M.casts("comet_of_casandora")
     expect(#a == 1 and a[1].target == "big", "Comet on a still unit even without a crowd, got " .. tostring(a[1] and a[1].target))
-    """
-
-
-@scenario
-def thunderbolt_needs_a_still_or_fighting_armoured_target():
-    """
-    write_config('engage_mode = "ai"')
-    P.winds = 80
-    local wiz = M.add_unit(P, { name = "celestial", type = "wh_main_emp_cha_wizard_heavens_0", men = 1, is_character = true, x = 0, z = 0,
-        abilities = { { key = "wh_main_spell_heavens_urannons_thunderbolt", mana = 6, cd = 42, dur = 4, targeted = true } } })
-    M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
-    local arm = M.add_unit(E, { name = "armoured", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 150 })
-    arm.moving = true; arm.idle = false
-    setup_done()
-    M.advance(4)
-    expect(#M.casts("urannons_thunderbolt") == 0, "no Thunderbolt on a moving unit")
-    arm.moving = false; arm.melee = true
-    M.advance(4)
-    expect(#M.casts("urannons_thunderbolt") == 1, "Thunderbolt once it is fighting")
-    local log = io.open("proactive_command_log.txt"):read("*a")
-    expect(log:find("strength at start", 1, true), "army strength is logged at the start")
     """
 
 
