@@ -1010,6 +1010,7 @@ def heavens_wizard_follows_the_spell_priorities():
     tight.width = 12
     local wide = M.add_unit(E, { name = "wide", type = "wh3_main_kho_inf_bloodletters_0", men = 80, x = 100, z = 130 })
     wide.width = 40
+    wide.melee = true
     M.add_unit(E, { name = "wide_mate", type = "wh3_main_kho_inf_bloodletters_0", men = 10, x = 110, z = 135 })
     setup_done()
     M.advance(3)
@@ -1017,7 +1018,7 @@ def heavens_wizard_follows_the_spell_priorities():
     expect(#b == 1 and b[1].target == "tight", "Chain Lightning first, on the tight unit, got " .. tostring(b[1] and b[1].target))
     M.advance(5)
     local c = M.casts("comet_of_casandora")
-    expect(#c == 1 and c[1].target == "wide", "then the Comet on a still unit, got " .. tostring(c[1] and c[1].target))
+    expect(#c == 1 and c[1].target == "wide", "then the Comet on a fighting unit, got " .. tostring(c[1] and c[1].target))
     expect(#M.casts("urannons_thunderbolt") == 0 and #M.casts("wind_blast") == 0, "Thunderbolt and Wind Blast are never cast")
     expect(#M.casts("harmonic_convergence") == 0, "Harmonic Convergence is never cast")
     expect(#M.ai_events("ai_add", "celestial") == 0, "the game AI never gets the wizard")
@@ -1055,7 +1056,7 @@ def heavens_curse_goes_to_a_group_in_combat_and_mana_is_kept_for_better_spells()
 
 
 @scenario
-def comet_needs_a_still_or_fighting_target():
+def comet_needs_a_target_in_a_settled_fight():
     """
     write_config('engage_mode = "ai"')
     P.winds = 80
@@ -1064,15 +1065,18 @@ def comet_needs_a_still_or_fighting_target():
     M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 60 })
     local big = M.add_unit(E, { name = "big", type = "wh3_main_kho_inf_chaos_warriors_0", men = 80, x = 0, z = 120 })
     local mate = M.add_unit(E, { name = "mate", type = "wh3_main_kho_inf_chaos_warriors_0", men = 20, x = 10, z = 130 })
-    big.moving = true; big.idle = false
     setup_done()
-    M.advance(4)
-    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a moving unit")
-    big.moving = false
-    mate.x = 150; mate.z = 150
+    M.advance(8)
+    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a still unit that is not fighting")
+    big.melee = true
+    M.advance(3)
+    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a fight that has just started")
+    big.z = 145
+    M.advance(3)
+    expect(#M.casts("comet_of_casandora") == 0, "no Comet on a fight that moves")
     M.advance(5)
     local a = M.casts("comet_of_casandora")
-    expect(#a == 1 and a[1].target == "big", "Comet on a still unit even without a crowd, got " .. tostring(a[1] and a[1].target))
+    expect(#a == 1 and a[1].target == "big", "Comet once the fight has settled, got " .. tostring(a[1] and a[1].target))
     """
 
 

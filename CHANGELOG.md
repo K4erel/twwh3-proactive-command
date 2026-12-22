@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Comet of Casandora only on a settled fight**: the target must be in melee and have stayed on the same spot
+  (`heavens_comet_fight_drift` 12 m) for `heavens_comet_fight_time` 5 s. A still unit that is not fighting is no
+  longer a target. Its `RESULT` line is now measured 18 s after the order (it was 7 s, about 1 s after the cast,
+  before the Comet had landed).
 - **Heavens plan reworked**: Urannon's Thunderbolt and Wind Blast are no longer cast (they spent the Winds of Magic for
   little). Order is now Chain Lightning > Comet of Casandora > **Curse of the Midnight Wind** (a hex, aimed at the enemy
   unit with the most fighting enemy units within `heavens_curse_radius` 25 m, at least `heavens_curse_min_units` 2).

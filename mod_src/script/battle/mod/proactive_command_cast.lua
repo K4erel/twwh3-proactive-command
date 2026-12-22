@@ -98,6 +98,8 @@ local DEFAULTS = {
                                       -- mod (Chain Lightning > Comet of Casandora > Curse of the Midnight Wind);
                                       -- Urannon's Thunderbolt and Wind Blast are not cast
     heavens_dry_run = false,          -- only log what would be cast
+    heavens_comet_fight_time = 5,     -- Comet: the target must have been fighting on the same spot this long (s)
+    heavens_comet_fight_drift = 12,   -- ...without moving further than this (m)
     heavens_chain_max_width = 25,     -- Chain Lightning: target frontage (m) at or below this = a tight unit
     heavens_chain_min_men = 15,       -- ...and at least this many soldiers
     heavens_curse_radius = 25,        -- Curse of the Midnight Wind: enemy units fighting within this distance of the target
@@ -618,10 +620,31 @@ end
 
 local HEAVENS = {
     chain = { key = "wh_main_spell_heavens_chain_lightning", mana = 14, rng = 150, clear = 30, cd = 50 },
-    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, rad = 28, cd = 49 },   -- 7 s to land
+    comet = { key = "wh_main_spell_heavens_comet_of_casandora", mana = 13, rng = 200, rad = 28, cd = 49, check = 18 },   -- ~5 s wind-up, then ~7 s to land
     curse = { key = "wh_main_spell_heavens_curse_of_the_midnight_wind", mana = 8, rng = 200, cd = 38 },
 }
 local HEAVENS_ORDER = { "chain", "comet", "curse" }
+
+-- how long each enemy has been fighting on the same spot (C.fight[uid] = { since, seen, x, z })
+local function track_fights(snap)
+    C.fight = C.fight or {}
+    for _, e in ipairs(snap.enemies) do
+        local f = C.fight[e.uid]
+        if e.melee then
+            local moved = f and math.sqrt((e.x - f.x) ^ 2 + (e.z - f.z) ^ 2) or 0
+            if not f or C.now - f.seen > 2 or moved > cfg.heavens_comet_fight_drift then
+                C.fight[e.uid] = { since = C.now, seen = C.now, x = e.x, z = e.z }
+            else
+                f.seen = C.now
+            end
+        end
+    end
+end
+
+local function settled_fight(e)
+    local f = C.fight and C.fight[e.uid]
+    return e.melee and f ~= nil and C.now - f.since >= cfg.heavens_comet_fight_time
+end
 
 local function heavens_target(name, u, snap)
     local sp = HEAVENS[name]
@@ -643,18 +666,18 @@ local function heavens_target(name, u, snap)
             end
         end
     elseif name == "comet" then
-        -- lands after 7 s: only on a big unit that stands still or is locked in a fight; the one with the most
-        -- enemy units around it wins (a crowd is preferred, not required); allies caught in it are accepted
+        -- expensive and slow to land: only on a big unit that has been fighting on the same spot for a while; the
+        -- one with the most enemy units around it wins (a crowd is preferred, not required); allies are accepted
         for _, e in ipairs(snap.enemies) do
             if alive(e) and not enemy_is_character(e) and e.men >= cfg.death_min_men and dist(u, e) <= reach
-                and (e.melee or not e.moving) then
+                and settled_fight(e) then
                 local n = 1
                 for _, o in ipairs(snap.enemies) do
                     if o ~= e and alive(o) and dist(o, e) <= sp.rad then n = n + 1 end
                 end
                 local score = n * 1000 + e.men
                 if not bscore or score > bscore then
-                    best, bscore, why = e, score, string.format("%d soldiers, %d units around%s", e.men, n, e.melee and ", fighting" or ", still")
+                    best, bscore, why = e, score, string.format("%d soldiers, %d units around, fighting", e.men, n)
                 end
             end
         end
@@ -708,6 +731,7 @@ local function fx_record(lore, name, sp, u, target)
     local A = C.catalog and C.catalog.abilities[sp.key]
     local dur = (A and A.dur) or 5
     if dur < 4 then dur = 4 elseif dur > 20 then dur = 20 end
+    dur = sp.check or dur   -- slow spells: measure after they have landed
     C.fx.pending[#C.fx.pending + 1] = { lore = lore.label, name = name, uid = target.uid, type = target.type,
         men = target.men, hp = target.hp_frac or 1, at = C.now, check = C.now + dur,
         ally = target.side ~= "enemy" }
@@ -762,6 +786,7 @@ end
 
 local function run_lore_plans(snap)
     check_effects(snap)
+    track_fights(snap)
     local M = main()
     local ms = M and M.state
     if ms then ms.plan_casters = {} end

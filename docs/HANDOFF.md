@@ -1,4 +1,9 @@
-# Passation — Proactive Command (branche `claude/vibrant-fermat-raypjt`)
+# Passation — Proactive Command (branche `claude/compassionate-goldberg-ubf1vp`)
+
+**Dernière session** : la branche de travail est maintenant `claude/compassionate-goldberg-ubf1vp` (contient toute
+`claude/vibrant-fermat-raypjt`). La Comète exige une cible au corps à corps stable depuis 5 s ; ses lignes `RESULT` sont mesurées à
+18 s (les anciennes, à 7 s, précédaient l'impact et ne valent rien). Chain Lightning n'est parti qu'une fois dans la dernière bataille :
+probablement à cause de la marge de 30 m sans allié en mêlée (question posée à l'utilisateur).
 
 Résumé des sessions précédentes pour repartir au même point. L'utilisateur parle français (répondre en français). Il n'a pas de copie
 locale du code : je construis le pack ici (`python3 tools/build_mod.py --no-catalog`) et je lui envoie `dist/proactive_command.pack`
