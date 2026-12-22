@@ -148,6 +148,9 @@ function UCMT:perform_special_ability_ground(key, pos)
     u.script_ctrl = true
     a:perform(string.format("ground(%.0f,%.0f)", pos.x, pos.z), "ground")
 end
+function UCMT:melee(on)
+    M.events[#M.events + 1] = { t = M.time, kind = "melee_mode", by = self.units[1].name, on = on }
+end
 function UCMT:attack_unit(target, primary, fast)
     local u = self.units[1]
     M.events[#M.events + 1] = { t = M.time, kind = "attack", by = u.name, target = target.name, fast = fast }

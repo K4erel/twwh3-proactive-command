@@ -1113,15 +1113,15 @@ def warrior_priest_charges_and_prays():
 
 
 @scenario
-def witch_hunter_hunts_lords_and_steps_back():
+def witch_hunter_charges_lords_and_stands_or_flees():
     """
     write_config('engage_mode = "ai"')
     local w = M.add_unit(P, { name = "hunter", type = "wh_main_emp_cha_witch_hunter", men = 1, is_character = true, x = 0, z = 0,
         missile_range = 120, ammo = 20, speed = 3.4,
         abilities = { { key = "wh_main_hero_abilities_accusation", cd = 90, dur = 35, targeted = true },
             { key = "wh_main_hero_abilities_slippery", cd = 60, dur = 25 } } })
-    local grunt = M.add_unit(E, { name = "grunt", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 90 })
-    local lord = M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 0, z = 200 })
+    local grunt = M.add_unit(E, { name = "grunt", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 90, speed = 3.0 })
+    local lord = M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 0, z = 300 })
     local function orders(kind)
         local t = {}
         for _, x in ipairs(M.events) do if x.kind == kind and x.by == "hunter" then t[#t + 1] = x end end
@@ -1130,23 +1130,27 @@ def witch_hunter_hunts_lords_and_steps_back():
     setup_done()
     M.advance(20)
     local a = orders("attack")
-    expect(#a >= 1 and a[#a].target == "grunt", "shoots the warriors while no lord is in range")
+    expect(#a >= 1 and a[#a].target == "lord", "runs at the lord, however far")
+    for _, x in ipairs(a) do expect(x.target == "lord", "never attacks anything else, got " .. x.target) end
+    expect(#orders("melee_mode") >= 1, "melee, not pistol")
     expect(#M.ai_events("ai_add", "hunter") == 0, "never given to the game AI")
-    lord.z = 100
+    -- charged by a unit he cannot outrun by 25 %: he stops and stays
+    local n, na = #orders("restore_move"), #orders("attack")
+    grunt.z = 30; grunt.target = w; grunt.moving = true; grunt.idle = false
     M.advance(8)
-    a = orders("attack")
-    expect(a[#a].target == "lord", "switches to the lord, got " .. tostring(a[#a].target))
-    expect(#M.casts("accusation") == 0 and #M.casts("slippery") == 0, "nothing in melee yet")
-    grunt.z = 60; grunt.melee = true
-    M.advance(5)
+    local r = orders("restore_move")
+    expect(#r == n + 1 and math.abs(r[#r].z - w.z) < 1, "stays where he is, got " .. (#r - n))
+    expect(#orders("attack") == na, "no new charge while he is being charged")
+    -- a slow charger: he flees
+    grunt._fast = 2.0; grunt.fast = 2.0; grunt.speed = 2.0
+    M.advance(8)
+    r = orders("restore_move")
+    expect(r[#r].z < w.z - 5, "flees from a slow unit")
+    grunt.z = 60; grunt.target = nil; grunt.moving = false; grunt.melee = true
+    M.advance(8)
     local acc = M.casts("accusation")
     expect(#acc == 1 and acc[1].target == "grunt", "Accusation on the unit in melee")
-    local n = #orders("restore_move")
-    grunt.z = 20; grunt.melee = false; grunt.target = w; grunt.moving = true; grunt.idle = false
-    M.advance(3)
-    local r = orders("restore_move")
-    expect(#r > n and r[#r].z < 0, "steps back from the charging warriors")
-    grunt.z = 300; grunt.target = nil; lord.z = 2; lord.melee = true; w.melee = true
+    grunt.z = 300; lord.z = 2; lord.melee = true; w.melee = true
     M.advance(10)
     expect(#M.casts("slippery") == 1, "Slippery in melee")
     local log = io.open("proactive_command_log.txt"):read("*a")

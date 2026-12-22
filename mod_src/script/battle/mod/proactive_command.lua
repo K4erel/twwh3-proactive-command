@@ -106,10 +106,11 @@ local DEFAULTS = {
     cavalry_evade_distance = 50,      -- metres
     cavalry_evade_melee_memory = 10,  -- a unit that fought in the last N seconds never runs from the fight
     cavalry_evade_min_enemy = 15,     -- ...nor when any enemy is already this close (metres): it is in the fight
-    hunter_logic = true,              -- Witch Hunter: shoots lords/heroes first, else other units; only goes into
-                                      -- melee with lords/heroes; steps back from any other unit that charges him
-    hunter_retreat_trigger = 35,      -- ...a charger this close (m) makes him step back
-    hunter_retreat_distance = 40,     -- ...this far (m)
+    hunter_logic = true,              -- Witch Hunter: runs straight into melee with the enemy lords / heroes (only
+                                      -- them). Charged by another unit, he flees if clearly faster
+                                      -- (shelter_min_speed_ratio), else he stands his ground
+    hunter_retreat_trigger = 35,      -- ...a charger this close (m) counts
+    hunter_retreat_distance = 40,     -- ...he flees this far (m)
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
                                       -- friendly melee unit within shelter_range metres (or, if there is none
                                       -- and the unit is faster than the charger, pulled back out of reach)
@@ -1242,8 +1243,8 @@ local function evade_cavalry(snap)
     end
 end
 
--- Witch Hunter: he is not given to the game AI (it would charge anything). He shoots lords and heroes first, other
--- units when none is in range, only fights lords and heroes in melee, and steps back from other units.
+-- Witch Hunter: he is not given to the game AI (it would attack anything). He runs into melee with the enemy lords
+-- and heroes, and with nothing else.
 local HUNTERS = { wh_main_emp_cha_witch_hunter = true, wh_dlc06_emp_cha_witch_hunter_boss = true }
 
 local function is_hunter(u)
@@ -1261,66 +1262,67 @@ local function hunter_order(u, st, what, fn)
     end
 end
 
+local function hunter_stop(u, st, what)
+    st.hunt = nil
+    hunter_order(u, st, what, function(uc)
+        uc:goto_location_angle_width(ai_position(u), try(u.unit.ordered_bearing, u.unit) or 0,
+            try(u.unit.ordered_width, u.unit) or 2, false)
+    end)
+end
+
 local function hunter_step(u, st, snap)
-    local boss, boss_d, other, other_d, threat, threat_d
+    local boss, boss_d, threat, threat_d
     for _, e in ipairs(snap.enemies) do
         if not e.routing and not e.shattered then
             local d = dist(u, e)
             if e.is_character or e.men == 1 and (e.stats and e.stats.c) == "com" then
                 if not boss_d or d < boss_d then boss, boss_d = e, d end
             else
-                if not other_d or d < other_d then other, other_d = e, d end
                 local shooter = e.missile_unit and e.has_ammo and not e.melee
                 local coming = e.target_uid == u.uid and not shooter and d <= (cfg.hunter_retreat_trigger or 35)
-                if (coming or d <= 8) and (not threat_d or d < threat_d) then threat, threat_d = e, d end
+                if (coming or u.melee and d <= 8) and (not threat_d or d < threat_d) then threat, threat_d = e, d end
             end
         end
     end
+    local ours = st.hunt and u.target_uid == st.hunt.uid
 
-    -- another unit is on him: step back (not while he is fighting a lord or hero)
+    -- another unit is on him (not while he is duelling a lord or hero): flee if clearly faster, else stand
     if threat and not (boss_d and boss_d <= 10) then
-        if S.now - (st.retreat_at or -100) >= 6 then
-            local back = cfg.hunter_retreat_distance or 40
-            local d = math.max(threat_d, 1)
-            local x, z = u.x + (u.x - threat.x) / d * back, u.z + (u.z - threat.z) / d * back
-            st.retreat_at = S.now
-            st.hunt = nil
-            hunter_order(u, st, string.format("%s charging from %d m -> stepped back %d m", threat.type, threat_d, back),
-                function(uc)
-                    local y = try(function() return u.unit:position():get_y() end) or 0
-                    uc:goto_location_angle_width(vec(x, y, z), try(u.unit.ordered_bearing, u.unit) or 0,
-                        try(u.unit.ordered_width, u.unit) or 2, true)
-                end)
+        local vu, vc = u.fast_speed or 0, threat.fast_speed or 0
+        if vu > 0 and vc > 0 and vu >= vc * (cfg.shelter_min_speed_ratio or 1.25) then
+            if S.now - (st.retreat_at or -100) >= 6 then
+                local back = cfg.hunter_retreat_distance or 40
+                local d = math.max(threat_d, 1)
+                local x, z = u.x + (u.x - threat.x) / d * back, u.z + (u.z - threat.z) / d * back
+                st.retreat_at = S.now
+                st.hunt = nil
+                hunter_order(u, st, string.format("%s charging from %d m -> fled %d m", threat.type, threat_d, back),
+                    function(uc)
+                        local y = try(function() return u.unit:position():get_y() end) or 0
+                        uc:goto_location_angle_width(vec(x, y, z), try(u.unit.ordered_bearing, u.unit) or 0,
+                            try(u.unit.ordered_width, u.unit) or 2, true)
+                    end)
+            end
+        elseif ours and not u.melee then
+            hunter_stop(u, st, string.format("%s charging from %d m, not fast enough to flee -> stays", threat.type, threat_d))
         end
         return
     end
     if S.now - (st.retreat_at or -100) < 4 then return end
 
     -- only give an order when he has none, or the one he has is ours (never override the player)
-    local ours = st.hunt and u.target_uid == st.hunt.uid
-    local cur = ours and snap.by_uid[st.hunt.uid]
-    if cur and not u.has_ammo and not st.hunt.boss then
-        st.hunt = nil
-        hunter_order(u, st, "out of ammunition: stops, no melee with " .. tostring(cur.type), function(uc)
-            uc:goto_location_angle_width(ai_position(u), try(u.unit.ordered_bearing, u.unit) or 0,
-                try(u.unit.ordered_width, u.unit) or 2, false)
-        end)
-        return
-    end
     if not (u.idle or ours) then return end
     if S.now - (st.hunt_at or -100) < 4 then return end
-
-    local range = u.has_ammo and (u.missile_range or 0) or (cfg.ai_trigger_range or 50)
-    local target, is_boss
-    if boss and boss_d <= range then target, is_boss = boss, true
-    elseif u.has_ammo and other and other_d <= range then target, is_boss = other, false end
-    if not target then return end
-    -- keep the current target unless it is gone, or a lord / hero shows up while he shoots something else
-    if cur and not cur.routing and not cur.shattered and (st.hunt.boss or not is_boss) and dist(u, cur) <= range then return end
-    st.hunt = { uid = target.uid, boss = is_boss }
+    if not boss or (u.hp_frac or 1) < (cfg.min_hp_to_engage or 0.25) then return end
+    -- stay on the same lord / hero, unless it is gone or another one is right next to him
+    local cur = ours and snap.by_uid[st.hunt.uid]
+    if cur and not cur.routing and not cur.shattered and (boss_d > 10 or boss == cur) then return end
+    st.hunt = { uid = boss.uid }
     st.hunt_at = S.now
-    hunter_order(u, st, string.format("attacks %s%s, %d m", target.type, is_boss and " (lord / hero)" or "", dist(u, target)),
-        function(uc) uc:attack_unit(target.unit, true, false) end)
+    hunter_order(u, st, string.format("charges %s (lord / hero), %d m", boss.type, boss_d), function(uc)
+        pcall(function() uc:melee(true) end)   -- no pistol: into melee
+        uc:attack_unit(boss.unit, true, true)
+    end)
 end
 
 local function hunt(snap)
