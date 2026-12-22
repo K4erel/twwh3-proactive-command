@@ -1139,6 +1139,7 @@ def engineer_shoots_restocks_and_uses_mercurial_shot():
         .. tostring(attacks[#attacks] and attacks[#attacks].target))
     expect(#M.ai_events("ai_add", "engineer") == 0, "never given to the game AI")
     local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("ABILITIES wh3_dlc25_emp_cha_engineer: ", 1, true), "abilities listed")
     expect(log:find("ENGINEER", 1, true) and not log:find("ERROR", 1, true) and not log:find("FAILED", 1, true), "no errors")
     """
 

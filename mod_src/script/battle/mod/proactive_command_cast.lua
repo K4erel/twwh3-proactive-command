@@ -142,6 +142,7 @@ local C = {
     attempt = {},         -- uid .. key -> time of the last order
     cool = {},            -- uid -> time before which the unit is not handed over again
     ab = {},              -- uid -> ability states read on the UI side
+    listed = {},          -- uid -> abilities already written to the log
     seen = {},            -- uid -> key -> last 'can' state (to notice ability use)
     stats = { holds = 0, used = 0, used_by_ai = 0, failed = 0 },
     ui_watch = {},
@@ -315,6 +316,17 @@ local function ui_step()
         if entry then
             C.ab[uid] = entry
             local u = snap and snap.by_uid[uid]
+            -- once per unit: what it can do (to write rules for new characters)
+            if u and #entry.list > 0 and not C.listed[uid] then
+                C.listed[uid] = true
+                local t = {}
+                for _, info in ipairs(entry.list) do
+                    local A = C.catalog and C.catalog.abilities[info.key]
+                    t[#t + 1] = string.format("%s = %s%s", tostring(A and A.n or "?"), info.key,
+                        info.remaining and (" x" .. info.remaining) or "")
+                end
+                log(1, "ABILITIES %s: %s", u.type, table.concat(t, " | "))
+            end
             watch_use(uid, entry, u and u.type, (HOLDS[uid] ~= nil) or (C.casts[uid] ~= nil) or (u and u.script_ctrl) or false)
         end
     end
