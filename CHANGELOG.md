@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Warrior Priest** (`priest_logic = true`): he moves and charges like a melee unit (handed to the game AI when an
+  enemy is within `ai_trigger_range`), and the mod presses his prayers as soon as they are available: Hammer of
+  Sigmar and Shield of Faith when another allied unit is fighting within the prayer's radius (35 m / 55 m), Soulfire
+  when the priest is in melee. Pressed from the UI side, so he is not taken out of his fight. `priest_dry_run` only logs.
 - **Comet of Casandora only on a settled fight**: the target must be in melee and have stayed on the same spot
   (`heavens_comet_fight_drift` 12 m) for `heavens_comet_fight_time` 5 s. A still unit that is not fighting is no
   longer a target. Its `RESULT` line is now measured 18 s after the order (it was 7 s, about 1 s after the cast,

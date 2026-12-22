@@ -1081,6 +1081,38 @@ def comet_needs_a_target_in_a_settled_fight():
 
 
 @scenario
+def warrior_priest_charges_and_prays():
+    """
+    write_config('engage_mode = "ai"')
+    local priest = M.add_unit(P, { name = "priest", type = "wh_main_emp_cha_warrior_priest_0", men = 1, is_character = true, x = 0, z = 0,
+        abilities = {
+            { key = "wh_main_spell_bound_hammer_of_sigmar", cd = 60, dur = 25 },
+            { key = "wh_main_spell_bound_shield_of_faith", cd = 90, dur = 25 },
+            { key = "wh_main_spell_bound_soulfire", cd = 90, dur = 7 } } })
+    local front = M.add_unit(P, { name = "front", type = "wh_main_emp_inf_swordsmen", men = 60, x = 0, z = 45 })
+    local foe = M.add_unit(E, { name = "foe", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 200 })
+    setup_done()
+    M.advance(20)
+    expect(#M.casts() == 0, "nothing while nobody is fighting, got " .. #M.casts())
+    front.melee = true; front.idle = false; foe.melee = true; foe.z = 47
+    M.advance(3)
+    expect(#M.casts("shield_of_faith") == 1, "Shield of Faith: an ally fights within 55 m")
+    expect(#M.casts("hammer_of_sigmar") == 0, "no Hammer: the ally is beyond 35 m")
+    expect(#M.ai_events("ai_add", "priest") >= 1, "he goes to the game AI to charge, like a melee unit")
+    priest.z = 20
+    M.advance(25)
+    expect(#M.casts("hammer_of_sigmar") == 1, "Hammer once the ally is within 35 m")
+    expect(#M.casts("soulfire") == 0, "no Soulfire before he is in melee")
+    priest.z = 44; priest.melee = true; priest.idle = false
+    M.advance(8)
+    local sf = M.casts("soulfire")
+    expect(#sf == 1 and sf[1].how == "cco", "Soulfire in melee, pressed like the HUD button")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("PRIEST", 1, true) and not log:find("ERROR", 1, true), "logged, no errors")
+    """
+
+
+@scenario
 def cavalry_that_is_fighting_does_not_run():
     """
     write_config('engage_mode = "ai"')

@@ -107,6 +107,10 @@ local DEFAULTS = {
     heavens_hold_mana = true,         -- a ready spell with a target that lacks mana blocks the cheaper spells after it
                                       -- (so the Winds of Magic can build up for Chain Lightning / the Comet)
     heavens_check_allies = true,      -- Chain Lightning: never aimed near an ally
+    priest_logic = true,              -- Warrior Priest prayers are pressed by the mod: Hammer of Sigmar and Shield of
+                                      -- Faith when another ally is fighting within their radius, Soulfire when the
+                                      -- priest is in melee. He moves and charges like any melee unit (idle-unit script)
+    priest_dry_run = false,           -- only log what would be cast
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -123,6 +127,7 @@ local C = {
     on = true,
     holds = {},           -- uid -> { planner, state, at, ordered_at, cast_at }
     casts = {},           -- uid -> { uc, release_at } (unit controller holding a caster for a moment)
+    press = {},           -- priest abilities waiting for the UI timer to press them
     plan_next = {},       -- uid -> time before which the Death plan does not look again
     fx = { pending = {}, stat = {}, order = {} },   -- spell effect report (see check_effects)
     tlock = {},           -- uid..spell key -> time until which that ally is not buffed / healed again
@@ -288,12 +293,15 @@ local function watch_use(uid, entry, type_name, controlled)
     end
 end
 
+local ui_press   -- defined with the priest prayers
+
 local function ui_step()
     if not C.running then return end
     local root = cco("CcoBattleRoot", "")
     if not root then return end
     local M = main()
     local snap = M and M.state and M.state.last_snap
+    ui_press(root)
     for uid in pairs(C.ui_watch) do
         local entry = ui_read_abilities(root, uid)
         if entry then
@@ -725,6 +733,101 @@ local function caster_lore(uid)
 end
 
 
+-- Warrior Priest: prayers centred on himself, no Winds of Magic. They are pressed from the UI side (like the HUD
+-- button), so no unit controller takes him out of his fight or away from the AI.
+local PRAYERS = {
+    { name = "hammer", when = "allies", radius = 35, keys = {
+        "wh_main_spell_bound_hammer_of_sigmar", "wh_dlc04_spell_bound_hammer_of_sigmar_upgraded" } },
+    { name = "shield", when = "allies", radius = 55, keys = {
+        "wh_main_spell_bound_shield_of_faith", "wh_dlc04_spell_bound_shield_of_faith_upgraded" } },
+    { name = "soulfire", when = "melee", keys = {
+        "wh_main_spell_bound_soulfire", "wh_dlc04_spell_bound_soulfire_upgraded" } },
+}
+local PRAYER_BY_KEY = {}
+for _, p in ipairs(PRAYERS) do
+    for _, key in ipairs(p.keys) do PRAYER_BY_KEY[key] = p end
+end
+
+local function is_priest(uid)
+    if cfg.priest_logic == false then return false end
+    local c = C.ab[uid]
+    if not c then return false end
+    for _, info in ipairs(c.list) do
+        if PRAYER_BY_KEY[info.key] then return true end
+    end
+    return false
+end
+
+-- why the prayer should be cast now, or nil
+local function prayer_reason(p, key, u, snap)
+    if p.when == "melee" then
+        return u.melee and "the priest is in melee" or nil
+    end
+    local A = C.catalog and C.catalog.abilities[key]
+    local radius = (A and A.er and A.er > 0) and A.er or p.radius
+    local n = 0
+    for _, f in ipairs(snap.friends) do
+        if f.uid ~= u.uid and f.melee and not f.routing and not f.shattered and dist(u, f) <= radius then n = n + 1 end
+    end
+    if n > 0 then return string.format("%d allied unit(s) fighting within %d m", n, radius) end
+    return nil
+end
+
+-- model tick: decide from the ability cache, leave the button press to the UI timer
+local function run_priests(snap)
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            if is_priest(u.uid) and mode_of(u.uid) == "full" and not u.routing and not u.shattered then
+                for _, info in ipairs(C.ab[u.uid].list) do
+                    local p = PRAYER_BY_KEY[info.key]
+                    if p and info.can and not info.active and not info.aiming
+                        and (info.remaining == nil or info.remaining > 0)
+                        and not (cfg.never_use and cfg.never_use[info.key])
+                        and C.now - (C.attempt[u.uid .. info.key] or -100) >= cfg.death_retry_gap then
+                        local why = prayer_reason(p, info.key, u, snap)
+                        if why then
+                            C.attempt[u.uid .. info.key] = C.now
+                            if cfg.priest_dry_run then
+                                log(1, "PRIEST (dry run) %s: %s (%s)", u.type, p.name, why)
+                            else
+                                C.press[#C.press + 1] = { uid = u.uid, key = info.key, name = p.name, type = u.type,
+                                    why = why, at = C.now }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- UI side: press the queued ability buttons
+function ui_press(root)
+    local queue = C.press
+    if #queue == 0 then return end
+    C.press = {}
+    for _, q in ipairs(queue) do
+        if C.now - q.at <= 3 then
+            local uc = cco_call(root, "UnitList.FirstContext(UniqueUiId == " .. tostring(q.uid) .. ")")
+            local n = tonumber(cco_call(uc, "BattleAbilityList.Size")) or 0
+            local ok, err = false, "ability not found"
+            for k = 0, n - 1 do
+                local ab = cco_call(uc, "BattleAbilityList.At(" .. k .. ")")
+                if ab and cco_call(ab, "SetupAbilityContext.RecordKey") == q.key then
+                    ok, err = pcall(function() ab:Call("PerformAbilityForOwner") end)
+                    break
+                end
+            end
+            if ok then
+                log(1, "PRIEST %s: %s (%s)", q.type, q.name, q.why)
+            else
+                C.stats.failed = C.stats.failed + 1
+                log(1, "PRIEST FAILED %s: %s: %s", q.type, q.name, tostring(err))
+            end
+        end
+    end
+end
+
 -- Spell effect report: what happened to the target a few seconds after a lore spell was ordered.
 -- Only a rough guide (other units fight the same target), but it shows if a spell does anything.
 local function fx_record(lore, name, sp, u, target)
@@ -980,6 +1083,7 @@ local function tick()
     if not C.on or C.now < cfg.cast_start_grace_seconds then flush(); return end
 
     run_lore_plans(snap)
+    run_priests(snap)
 
     local held = 0
     for _ in pairs(C.holds) do held = held + 1 end
@@ -992,7 +1096,7 @@ local function tick()
         for _, u in ipairs(pa.units) do
             local mode = mode_of(u.uid)
             if mode ~= "off" and not HOLDS[u.uid] and not C.holds[u.uid]
-                and not caster_lore(u.uid)
+                and not caster_lore(u.uid) and not is_priest(u.uid)
                 and not u.routing and not u.shattered and not u.script_ctrl
                 and (C.cool[u.uid] or 0) <= C.now
                 and (cfg.cast_while_moving or not u.moving or u.melee) then
@@ -1031,6 +1135,7 @@ local function toggle()
         -- give units back right away
         for uid, h in pairs(C.holds) do release(uid, h, "auto-cast switched off") end
         for uid, c in pairs(C.casts) do release_cast(uid, c) end
+        C.press = {}
     end
 end
 

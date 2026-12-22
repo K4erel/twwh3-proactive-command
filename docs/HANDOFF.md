@@ -1,5 +1,10 @@
 # Passation — Proactive Command (branche `claude/compassionate-goldberg-ubf1vp`)
 
+**Prêtre guerrier implémenté** (table `PRAYERS`, config `priest_logic`, pas encore testé en jeu) : remplace la tâche 1 plus bas.
+Marteau et Bouclier de foi si un autre allié est au corps à corps dans le rayon de la prière, Feu de l'âme si le prêtre est au
+corps à corps ; bouton pressé côté UI (`PerformAbilityForOwner`). Essais utilisateur : sorcier à cheval bien meilleur qu'à pied
+(Mort 131, Cieux 128, Vie 160 soldats restants sur 287 ; une bataille chacun).
+
 **Dernière session** : la branche de travail est maintenant `claude/compassionate-goldberg-ubf1vp` (contient toute
 `claude/vibrant-fermat-raypjt`). La Comète exige une cible au corps à corps stable depuis 5 s ; ses lignes `RESULT` sont mesurées à
 18 s (les anciennes, à 7 s, précédaient l'impact et ne valent rien). Chain Lightning n'est parti qu'une fois dans la dernière bataille :
