@@ -1145,6 +1145,30 @@ def engineer_shoots_restocks_and_uses_mercurial_shot():
 
 
 @scenario
+def mounted_elspeth_fights_and_uses_her_abilities():
+    """
+    write_config('engage_mode = "ai"')
+    local w = M.add_unit(P, { name = "elspeth", type = "wh3_dlc25_emp_cha_elspeth_von_draken_warhorse", men = 1, is_character = true,
+        x = 0, z = 0, speed = 7.8, magic = true,
+        abilities = { { key = "wh3_dlc25_item_abilities_deaths_timekeeper", cd = 120, dur = 10, targeted = true },
+            { key = "wh3_dlc25_lord_abilities_darkwalker", cd = 120, dur = 30 } } })
+    local grunt = M.add_unit(E, { name = "grunt", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 45, speed = 3.0 })
+    grunt.target = w
+    setup_done()
+    M.advance(25)
+    expect(#M.ai_events("ai_add", "elspeth") >= 1, "charges like the warrior priest")
+    expect(#M.casts("timekeeper") == 0 and #M.casts("darkwalker") == 0, "nothing without a fight")
+    grunt.melee = true; grunt.z = 3; w.melee = true
+    M.advance(40)
+    local t = M.casts("timekeeper")
+    expect(#t == 1 and t[1].target == "grunt", "Timekeeper on the enemy in the fight, got " .. #t)
+    expect(#M.casts("darkwalker") == 1, "Darkwalker in melee")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("ELSPETH", 1, true) and not log:find("ERROR", 1, true) and not log:find("FAILED", 1, true), "no errors")
+    """
+
+
+@scenario
 def witch_hunter_charges_lords_and_stands_or_flees():
     """
     write_config('engage_mode = "ai"')

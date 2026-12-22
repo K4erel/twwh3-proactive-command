@@ -106,6 +106,8 @@ local DEFAULTS = {
     cavalry_evade_distance = 50,      -- metres
     cavalry_evade_melee_memory = 10,  -- a unit that fought in the last N seconds never runs from the fight
     cavalry_evade_min_enemy = 15,     -- ...nor when any enemy is already this close (metres): it is in the fight
+    elspeth_logic = true,             -- Elspeth on a horse / dragon is treated like a melee character, on foot like
+                                      -- a wizard
     engineer_logic = true,            -- Engineer: shoots the enemy missile unit with the most armour within his own
                                       -- range (else the most armoured enemy), takes cover / flees like a missile unit
     hunter_logic = true,              -- Witch Hunter: runs straight into melee with the enemy lords / heroes (only
@@ -602,7 +604,15 @@ local function power(u)
     return math.max(st.mcp or 0, (st.rcp or 0) * 0.5, 50) * (u.hp_frac or 1)
 end
 
+-- Elspeth on a horse or dragon fights like the Warrior Priest (charges, is not pulled back); on foot, like a wizard
+local MOUNTED_ELSPETH = {
+    wh3_dlc25_emp_cha_elspeth_von_draken_warhorse = true,
+    wh3_dlc25_emp_cha_elspeth_von_draken_carmine_dragon = true,
+}
+local function is_fighting_elspeth(u) return cfg.elspeth_logic ~= false and MOUNTED_ELSPETH[u.type] == true end
+
 local function role(u)
+    if is_fighting_elspeth(u) then return "character" end
     local st = u.stats or {}
     local c, cat = st.c or "", st.cat or ""
     if c == "art_fld" or cat == "artillery" then return "artillery" end
@@ -1216,7 +1226,8 @@ local function evade_cavalry(snap)
                     end
                 end
             end
-            if (role(u) == "cavalry" or is_mounted_missile(u) or is_mounted_caster(u)) and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
+            if (role(u) == "cavalry" or is_mounted_missile(u) or is_mounted_caster(u)) and not is_fighting_elspeth(u)
+                and not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off"
                 and not in_fight
                 and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
                 and not claimed_by_other_mod(u)
@@ -1411,7 +1422,7 @@ local function run_ai_engagement(snap)
             elseif st.ai then why = "with the game AI"
             elseif is_hunter(u) then why = "witch hunter rules"
             elseif is_engineer(u) then why = "engineer rules"
-            elseif S.plan_casters and S.plan_casters[u.uid] then why = "spells managed by the lore plan"
+            elseif S.plan_casters and S.plan_casters[u.uid] and not is_fighting_elspeth(u) then why = "spells managed by the lore plan"
             elseif (r == "cavalry" or is_mounted_missile(u)) and cfg.ai_include_cavalry ~= true then why = "cavalry stays in support"
             elseif range > 0 and not near then why = "no enemy within " .. range .. " m"
             elseif not is_free(u, st, range > 0) then

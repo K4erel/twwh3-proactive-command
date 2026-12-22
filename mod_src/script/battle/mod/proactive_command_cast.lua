@@ -119,6 +119,10 @@ local DEFAULTS = {
     engineer_restock_ammo = 0.2,      -- Restock: a friendly missile unit with less ammunition left than this...
     engineer_restock_men = 0.5,       -- ...and at least this share of its soldiers (never a lord / hero)
     engineer_shot_min_men = 16,       -- Mercurial Shot: only units of at least this many soldiers (more than 15)
+    elspeth_logic = true,             -- Elspeth: Death's Timekeeper on the best enemy unit fighting our troops,
+                                      -- Darkwalker when she is in melee
+    elspeth_dry_run = false,          -- only log what would be cast
+    elspeth_timekeeper_min_health = 0.5,  -- ...Timekeeper (2 uses): not on a unit below this health
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -406,12 +410,14 @@ end
 local mode_of   -- defined further down
 
 local DEATH = {
+    -- Elspeth's item: damages one enemy and heals her (2 uses)
+    timekeeper = { key = "wh3_dlc25_item_abilities_deaths_timekeeper", mana = 0, rng = 100 },
     leech = { key = "wh_main_spell_death_spirit_leech", mana = 8, rng = 100 },
     bjuna = { key = "wh_main_spell_death_the_fate_of_bjuna", mana = 22, rng = 100 },
     soul = { key = "wh_main_spell_death_soulblight", mana = 7, rng = 200 },
     doom = { key = "wh_main_spell_death_doom_and_darkness", mana = 5, rng = 200 },
 }
-local DEATH_ORDER = { "leech", "bjuna", "soul", "doom" }
+local DEATH_ORDER = { "timekeeper", "leech", "bjuna", "soul", "doom" }
 
 local function enemy_is_character(e)
     local st = e.stats or {}
@@ -429,7 +435,22 @@ local function enemy_morale(e)
 end
 
 -- the best target for one spell, or nil
+local function timekeeper_target(u, snap)
+    if cfg.elspeth_logic == false then return nil end
+    local best, bscore
+    for _, e in ipairs(snap.enemies) do
+        if not e.routing and not e.shattered and e.melee and dist(u, e) <= DEATH.timekeeper.rng - 5
+            and (e.hp_frac or 1) >= cfg.elspeth_timekeeper_min_health then
+            local st = e.stats or {}
+            local v = math.max(st.mcp or 0, (st.rcp or 0) * 0.5, 50) * (e.hp_frac or 1)
+            if not bscore or v > bscore then best, bscore = e, v end
+        end
+    end
+    return best, best and "best enemy unit in the fight" or nil
+end
+
 local function death_target(name, u, snap)
+    if name == "timekeeper" then return timekeeper_target(u, snap) end
     local sp = DEATH[name]
     local reach = sp.rng - 5
     local best, bscore, why
@@ -822,6 +843,8 @@ local PRAYERS = {
         "wh_main_spell_bound_shield_of_faith", "wh_dlc04_spell_bound_shield_of_faith_upgraded" } },
     { name = "soulfire", when = "melee", keys = {
         "wh_main_spell_bound_soulfire", "wh_dlc04_spell_bound_soulfire_upgraded" } },
+    { name = "darkwalker", when = "melee", flag = "elspeth_logic", dry = "elspeth_dry_run", label = "ELSPETH",
+        keys = { "wh3_dlc25_lord_abilities_darkwalker" } },
     { name = "slippery", when = "melee", flag = "hunter_logic", keys = { "wh_main_hero_abilities_slippery" } },
 }
 local PRAYER_BY_KEY = {}
@@ -868,11 +891,11 @@ local function run_priests(snap)
                         local why = prayer_reason(p, info.key, u, snap)
                         if why then
                             C.attempt[u.uid .. info.key] = C.now
-                            if cfg[p.flag == "hunter_logic" and "hunter_dry_run" or "priest_dry_run"] then
-                                log(1, "PRIEST (dry run) %s: %s (%s)", u.type, p.name, why)
+                            if cfg[p.dry or p.flag == "hunter_logic" and "hunter_dry_run" or "priest_dry_run"] then
+                                log(1, "%s (dry run) %s: %s (%s)", p.label or "PRIEST", u.type, p.name, why)
                             else
                                 C.press[#C.press + 1] = { uid = u.uid, key = info.key, name = p.name, type = u.type,
-                                    why = why, at = C.now }
+                                    why = why, at = C.now, label = p.label or "PRIEST" }
                             end
                         end
                     end
@@ -900,10 +923,10 @@ function ui_press(root)
                 end
             end
             if ok then
-                log(1, "PRIEST %s: %s (%s)", q.type, q.name, q.why)
+                log(1, "%s %s: %s (%s)", q.label, q.type, q.name, q.why)
             else
                 C.stats.failed = C.stats.failed + 1
-                log(1, "PRIEST FAILED %s: %s: %s", q.type, q.name, tostring(err))
+                log(1, "%s FAILED %s: %s: %s", q.label, q.type, q.name, tostring(err))
             end
         end
     end

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Elspeth** (`elspeth_logic = true`): on a horse or dragon she is treated like the Warrior Priest (charges, is not
+  pulled back), on foot like a wizard. Death spells as before. Death's Timekeeper (it damages one enemy and heals
+  her) on the best enemy unit fighting within 100 m that still has half its health. Darkwalker when she is in melee.
 - **Engineer** (`engineer_logic = true`): Restock only on a friendly missile unit (not a lord / hero) with less than
   20 % ammunition and at least 50 % of its soldiers, within 100 m, most valuable first. Mercurial Shot on the most
   valuable visible enemy unit of more than 15 soldiers within 130 m. He shoots the enemy missile unit with the most
