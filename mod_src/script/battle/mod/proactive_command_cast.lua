@@ -111,6 +111,9 @@ local DEFAULTS = {
                                       -- Faith when another ally is fighting within their radius, Soulfire when the
                                       -- priest is in melee. He moves and charges like any melee unit (idle-unit script)
     priest_dry_run = false,           -- only log what would be cast
+    hunter_logic = true,              -- Witch Hunter: Accusation on the best enemy unit (no lord / hero) in melee,
+                                      -- Slippery on himself when he is in melee
+    hunter_dry_run = false,           -- only log what would be cast
     never_use = {},                   -- { wh_main_spell_fire_fireball = true }: never trigger on these
     hotkey_toggle_casting = "camera_bookmark_save11",
     user_config_file = "proactive_command_config.lua",
@@ -710,10 +713,29 @@ local function heavens_plan(u, snap, winds)
     return plan_from(HEAVENS, HEAVENS_ORDER, heavens_target, u, snap, winds, cfg.heavens_hold_mana ~= false)
 end
 
+-- Witch Hunter: Accusation on the most valuable enemy unit (not a lord / hero) that is fighting
+local HUNTER = { accusation = { key = "wh_main_hero_abilities_accusation", mana = 0, rng = 75 } }
+
+local function hunter_target(_, u, snap)
+    local best, bscore
+    for _, e in ipairs(snap.enemies) do
+        if alive(e) and e.melee and not enemy_is_character(e) and dist(u, e) <= HUNTER.accusation.rng - 5 then
+            local v = friend_value(e)
+            if not bscore or v > bscore then best, bscore = e, v end
+        end
+    end
+    return best, best and (best.men .. " soldiers in melee") or nil
+end
+
+local function hunter_plan(u, snap, winds)
+    return plan_from(HUNTER, { "accusation" }, hunter_target, u, snap, winds)
+end
+
 -- lores whose casters are driven by the mod: detected by one of their spells
 local LORES = {
     { id = "death", label = "DEATH", spells = DEATH, plan = death_plan, flag = "death_logic", dry = "death_dry_run" },
     { id = "heavens", label = "HEAVENS", spells = HEAVENS, plan = heavens_plan, flag = "heavens_logic", dry = "heavens_dry_run" },
+    { id = "hunter", label = "HUNTER", spells = HUNTER, plan = hunter_plan, flag = "hunter_logic", dry = "hunter_dry_run" },
     { id = "life", label = "LIFE", spells = LIFE, plan = life_plan, flag = "life_logic", dry = "life_dry_run" },
 }
 
@@ -742,6 +764,7 @@ local PRAYERS = {
         "wh_main_spell_bound_shield_of_faith", "wh_dlc04_spell_bound_shield_of_faith_upgraded" } },
     { name = "soulfire", when = "melee", keys = {
         "wh_main_spell_bound_soulfire", "wh_dlc04_spell_bound_soulfire_upgraded" } },
+    { name = "slippery", when = "melee", flag = "hunter_logic", keys = { "wh_main_hero_abilities_slippery" } },
 }
 local PRAYER_BY_KEY = {}
 for _, p in ipairs(PRAYERS) do
@@ -749,11 +772,11 @@ for _, p in ipairs(PRAYERS) do
 end
 
 local function is_priest(uid)
-    if cfg.priest_logic == false then return false end
     local c = C.ab[uid]
     if not c then return false end
     for _, info in ipairs(c.list) do
-        if PRAYER_BY_KEY[info.key] then return true end
+        local p = PRAYER_BY_KEY[info.key]
+        if p and cfg[p.flag or "priest_logic"] ~= false then return true end
     end
     return false
 end
@@ -761,7 +784,7 @@ end
 -- why the prayer should be cast now, or nil
 local function prayer_reason(p, key, u, snap)
     if p.when == "melee" then
-        return u.melee and "the priest is in melee" or nil
+        return u.melee and "in melee" or nil
     end
     local A = C.catalog and C.catalog.abilities[key]
     local radius = (A and A.er and A.er > 0) and A.er or p.radius
@@ -780,14 +803,14 @@ local function run_priests(snap)
             if is_priest(u.uid) and mode_of(u.uid) == "full" and not u.routing and not u.shattered then
                 for _, info in ipairs(C.ab[u.uid].list) do
                     local p = PRAYER_BY_KEY[info.key]
-                    if p and info.can and not info.active and not info.aiming
+                    if p and cfg[p.flag or "priest_logic"] ~= false and info.can and not info.active and not info.aiming
                         and (info.remaining == nil or info.remaining > 0)
                         and not (cfg.never_use and cfg.never_use[info.key])
                         and C.now - (C.attempt[u.uid .. info.key] or -100) >= cfg.death_retry_gap then
                         local why = prayer_reason(p, info.key, u, snap)
                         if why then
                             C.attempt[u.uid .. info.key] = C.now
-                            if cfg.priest_dry_run then
+                            if cfg[p.flag == "hunter_logic" and "hunter_dry_run" or "priest_dry_run"] then
                                 log(1, "PRIEST (dry run) %s: %s (%s)", u.type, p.name, why)
                             else
                                 C.press[#C.press + 1] = { uid = u.uid, key = info.key, name = p.name, type = u.type,

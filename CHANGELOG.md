@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Witch Hunter** (`hunter_logic = true`): no longer handed to the game AI. He shoots lords and heroes in range first,
+  other units when there is none; he only fights lords and heroes in melee and steps back (`hunter_retreat_distance`
+  40 m) from any other unit charging him within `hunter_retreat_trigger` 35 m or already within 8 m. Accusation goes
+  on the most valuable enemy unit (no lord / hero) fighting within 70 m, Slippery on himself when he is in melee.
 - **Warrior Priest** (`priest_logic = true`): he moves and charges like a melee unit (handed to the game AI when an
   enemy is within `ai_trigger_range`), and the mod presses his prayers as soon as they are available: Hammer of
   Sigmar and Shield of Faith when another allied unit is fighting within the prayer's radius (35 m / 55 m), Soulfire

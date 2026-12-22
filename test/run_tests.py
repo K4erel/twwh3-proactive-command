@@ -1113,6 +1113,48 @@ def warrior_priest_charges_and_prays():
 
 
 @scenario
+def witch_hunter_hunts_lords_and_steps_back():
+    """
+    write_config('engage_mode = "ai"')
+    local w = M.add_unit(P, { name = "hunter", type = "wh_main_emp_cha_witch_hunter", men = 1, is_character = true, x = 0, z = 0,
+        missile_range = 120, ammo = 20, speed = 3.4,
+        abilities = { { key = "wh_main_hero_abilities_accusation", cd = 90, dur = 35, targeted = true },
+            { key = "wh_main_hero_abilities_slippery", cd = 60, dur = 25 } } })
+    local grunt = M.add_unit(E, { name = "grunt", type = "wh3_main_kho_inf_chaos_warriors_0", men = 60, x = 0, z = 90 })
+    local lord = M.add_unit(E, { name = "lord", type = "wh_main_emp_cha_karl_franz_0", men = 1, is_character = true, x = 0, z = 200 })
+    local function orders(kind)
+        local t = {}
+        for _, x in ipairs(M.events) do if x.kind == kind and x.by == "hunter" then t[#t + 1] = x end end
+        return t
+    end
+    setup_done()
+    M.advance(20)
+    local a = orders("attack")
+    expect(#a >= 1 and a[#a].target == "grunt", "shoots the warriors while no lord is in range")
+    expect(#M.ai_events("ai_add", "hunter") == 0, "never given to the game AI")
+    lord.z = 100
+    M.advance(8)
+    a = orders("attack")
+    expect(a[#a].target == "lord", "switches to the lord, got " .. tostring(a[#a].target))
+    expect(#M.casts("accusation") == 0 and #M.casts("slippery") == 0, "nothing in melee yet")
+    grunt.z = 60; grunt.melee = true
+    M.advance(5)
+    local acc = M.casts("accusation")
+    expect(#acc == 1 and acc[1].target == "grunt", "Accusation on the unit in melee")
+    local n = #orders("restore_move")
+    grunt.z = 20; grunt.melee = false; grunt.target = w; grunt.moving = true; grunt.idle = false
+    M.advance(3)
+    local r = orders("restore_move")
+    expect(#r > n and r[#r].z < 0, "steps back from the charging warriors")
+    grunt.z = 300; grunt.target = nil; lord.z = 2; lord.melee = true; w.melee = true
+    M.advance(10)
+    expect(#M.casts("slippery") == 1, "Slippery in melee")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("HUNTER", 1, true) and not log:find("ERROR", 1, true) and not log:find("FAILED", 1, true), "no errors")
+    """
+
+
+@scenario
 def cavalry_that_is_fighting_does_not_run():
     """
     write_config('engage_mode = "ai"')
