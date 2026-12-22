@@ -1129,8 +1129,17 @@ def witch_hunter_charges_lords_and_stands_or_flees():
     end
     setup_done()
     M.advance(20)
+    expect(#orders("attack") == 0, "a lord at 300 m is left alone")
+    lord.z = 70
+    M.advance(5)
     local a = orders("attack")
-    expect(#a >= 1 and a[#a].target == "lord", "runs at the lord, however far")
+    expect(#a >= 1 and a[#a].target == "lord", "runs at a lord within 75 m")
+    local stops = #orders("restore_move")
+    lord.z = 300; w.target = lord; w.idle = false
+    M.advance(3)
+    expect(#orders("restore_move") == stops + 1, "stops when the lord gets further than 75 m")
+    lord.z = 70; w.idle = true; w.target = nil
+    M.advance(5)
     for _, x in ipairs(a) do expect(x.target == "lord", "never attacks anything else, got " .. x.target) end
     expect(#orders("melee_mode") >= 1, "melee, not pistol")
     expect(#M.ai_events("ai_add", "hunter") == 0, "never given to the game AI")

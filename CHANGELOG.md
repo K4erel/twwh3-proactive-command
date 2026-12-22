@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Witch Hunter** (`hunter_logic = true`): no longer handed to the game AI. He runs straight into melee with the
-  enemy lords and heroes, and attacks nothing else. Charged by another unit (within `hunter_retreat_trigger` 35 m),
+- **Witch Hunter** (`hunter_logic = true`): no longer handed to the game AI. He runs into melee with an enemy lord
+  or hero within `hunter_engage_range` 75 m (and stops if that one moves further away), and attacks nothing else. Charged by another unit (within `hunter_retreat_trigger` 35 m),
   he flees `hunter_retreat_distance` 40 m if at least `shelter_min_speed_ratio` (25 %) faster, else he stays where
   he is. Accusation goes on the most valuable enemy unit (no lord / hero) fighting within 70 m, Slippery on himself
   when he is in melee.

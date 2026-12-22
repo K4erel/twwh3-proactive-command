@@ -109,6 +109,7 @@ local DEFAULTS = {
     hunter_logic = true,              -- Witch Hunter: runs straight into melee with the enemy lords / heroes (only
                                       -- them). Charged by another unit, he flees if clearly faster
                                       -- (shelter_min_speed_ratio), else he stands his ground
+    hunter_engage_range = 75,         -- ...only a lord / hero within this distance (m): never alone across the field
     hunter_retreat_trigger = 35,      -- ...a charger this close (m) counts
     hunter_retreat_distance = 40,     -- ...he flees this far (m)
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
@@ -1312,11 +1313,17 @@ local function hunter_step(u, st, snap)
 
     -- only give an order when he has none, or the one he has is ours (never override the player)
     if not (u.idle or ours) then return end
-    if S.now - (st.hunt_at or -100) < 4 then return end
-    if not boss or (u.hp_frac or 1) < (cfg.min_hp_to_engage or 0.25) then return end
-    -- stay on the same lord / hero, unless it is gone or another one is right next to him
+    local range = cfg.hunter_engage_range or 75
     local cur = ours and snap.by_uid[st.hunt.uid]
-    if cur and not cur.routing and not cur.shattered and (boss_d > 10 or boss == cur) then return end
+    -- the one he runs at has moved away: don't follow him into the enemy army
+    if cur and not u.melee and dist(u, cur) > range and (not boss or boss_d > range) then
+        hunter_stop(u, st, string.format("%s is now %d m away (over %d m) -> stops", tostring(cur.type), dist(u, cur), range))
+        return
+    end
+    if S.now - (st.hunt_at or -100) < 4 then return end
+    if not boss or boss_d > range or (u.hp_frac or 1) < (cfg.min_hp_to_engage or 0.25) then return end
+    -- stay on the same lord / hero, unless it is gone or another one is right next to him
+    if cur and not cur.routing and not cur.shattered and dist(u, cur) <= range and (boss_d > 10 or boss == cur) then return end
     st.hunt = { uid = boss.uid }
     st.hunt_at = S.now
     hunter_order(u, st, string.format("charges %s (lord / hero), %d m", boss.type, boss_d), function(uc)
