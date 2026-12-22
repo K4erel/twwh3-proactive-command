@@ -1,66 +1,97 @@
-# Passation — Proactive Command (branche `claude/keen-wright-cliowd`, PR #1)
+# Passation — Proactive Command (branche `claude/vibrant-fermat-raypjt`)
 
-Résumé de la session précédente pour repartir au même point. L'utilisateur parle français. Il n'a pas de copie locale du code :
-je construis le pack ici (`python3 tools/build_mod.py --no-catalog`) et je lui envoie `dist/proactive_command.pack` (fichier à copier dans
-`F:\Steam\steamapps\common\Total War WARHAMMER III\data`). Il teste en bataille fictive et colle `proactive_command_log.txt`
-(à la racine du jeu, à côté de `Warhammer3.exe`) dans la conversation. Je ne peux rien vérifier dans le jeu moi-même.
+Résumé des sessions précédentes pour repartir au même point. L'utilisateur parle français (répondre en français). Il n'a pas de copie
+locale du code : je construis le pack ici (`python3 tools/build_mod.py --no-catalog`) et je lui envoie `dist/proactive_command.pack`
+avec `SendUserFile` (il le copie dans `F:\Steam\steamapps\common\Total War WARHAMMER III\data`). Il teste en bataille fictive et colle
+`proactive_command_log.txt` (à côté de `Warhammer3.exe`) dans la conversation. Je ne peux rien vérifier dans le jeu moi-même.
 
-PR : https://github.com/K4erel/twwh3-proactive-command/pull/1 (ne pas en créer d'autre, ne pas surveiller la PR : l'utilisateur a refusé).
-Tests hors ligne : `pip install lupa` puis `python3 test/run_tests.py` (60 scénarios, tous OK à la fin de la session).
+Tests hors ligne : `pip install lupa` puis `python3 test/run_tests.py` (61 scénarios, tous OK à la fin de la session).
+Branche de travail : `claude/vibrant-fermat-raypjt` (poussée). Elle contient toute la branche `claude/keen-wright-cliowd` (PR #1,
+https://github.com/K4erel/twwh3-proactive-command/pull/1, ne pas en créer d'autre, ne pas surveiller la PR) **plus** 7 commits listés plus bas.
+Ne pas créer de PR sans demande explicite. Messages de commit : terminer par les lignes d'attribution demandées par le système.
 
-## Ce qui a été changé (tout est dans la PR)
+## Méthode de travail avec l'utilisateur
 
-Script principal `mod_src/script/battle/mod/proactive_command.lua` :
-- **Déclencheur de mêlée** : `ai_trigger_range = 50` (m). Une unité inactive n'est confiée à l'IA du jeu que si un ennemi vivant est à cette distance
-  (attente `idle_delay_under_attack`, 1,5 s). `0` = ancien comportement.
-- **Arrêt de poursuite** : `stop_chasing = true`, `stop_chasing_window = 4`. Une unité qui vient de combattre et court après un ennemi en fuite est arrêtée
-  (ordre `goto_location_angle_width` vers sa propre position), seulement si un autre ennemi non fuyant est à `ai_trigger_range`. Sinon elle peut poursuivre.
-- **Tireurs sans ligne de tir** : `reposition_missiles` (`reposition_trigger` 75, `reposition_min_distance` 40, `reposition_wait` 3).
-- **Tireurs chargés** : `shelter_missiles` : abri derrière une unité de mêlée amie inactive (`shelter_range` 100), sinon fuite seulement si au moins 25 % plus
-  rapide (`shelter_min_speed_ratio` 1.25), assez loin pour `shelter_shoot_time` (12 s) de tir, max `shelter_retreat_max` (80). Réévalué chaque tick tant qu'il reste.
-- **Cavalerie** : jamais confiée à l'IA (`ai_include_cavalry = false`) ; elle charge l'unité qui charge des tireurs qui ne peuvent pas fuir si elle est inactive à
-  `shelter_cavalry_range` (30) ; les tireurs reculent de `shelter_backstep` (30).
-- **Évitement de charge** (`cavalry_evade`, `cavalry_evade_distance` 50) pour la cavalerie, les **cavaliers tireurs** (catégorie à part : `is_mounted_missile`,
-  jamais d'IA, ne défendent pas les tireurs, pas d'abri) et les **sorciers montés** (`is_mounted_caster`), seulement si 25 % plus rapides.
+1. Pour un nouveau lanceur : lui lister les sorts depuis `mod_src/script/proactive_command/pc_catalog.lua` (nom, clé, type `ty`/`ai`,
+   portée `rng`, mana, recharge `cd`, durée, cible `te` ennemi / `tf` allié, `ff` = tir ami), il donne les priorités et les règles de cible.
+2. J'implémente dans le script de sorts, j'ajoute des scénarios dans `test/run_tests.py`, je mets à jour `CHANGELOG.md` (section Unreleased),
+   je construis le pack, je commite, je pousse et j'envoie le pack.
+3. Il rejoue **le même départ** (287 soldats en 8 unités contre 1141 soldats en 20 unités ; ses logs commencent par `strength at start`)
+   et colle le journal. Il laisse ensuite les unités se débrouiller seules. Il joue à **vitesse accélérée** (voir le bug d'horloge plus bas).
+4. Les logs donnent : lignes `PLAN` (ordre de sort), `USED` (sort lancé), `RESULT` (effet mesuré 4 à 20 s après), totaux `spell effects`,
+   `strength at start` / `strength at end` (soldats vivants des deux camps ; ennemis = visibles seulement).
+
+## Ce qui a été fait depuis la branche de la PR
 
 Script de sorts `mod_src/script/battle/mod/proactive_command_cast.lua` :
-- **Sorcier de la Mort (améthyste)**, `death_logic = true` : le mod choisit et vise les sorts (`uc:perform_special_ability(key, unité)`), ordre
-  Spirit Leech (seigneur/héros, ≤95 m) > Fate of Bjuna (unité ≥ `death_min_men` 25 soldats, ≤95 m) > Soulblight (unité de mêlée la plus défendue, hors
-  seigneur/héros, ≤195 m) > Doom & Darkness (moral ≤ `death_low_morale` 0.4 ou vacillante). Réserve de mana pour Bjuna (`death_reserve`), 4 s entre deux sorts
-  (`death_cast_gap`), `death_dry_run` pour ne que journaliser. Les autres sorts de la lore ne sont jamais lancés. Le sorcier n'est plus confié à l'IA
-  (le script principal le saute : `S.plan_casters`). Détection d'un sorcier de la Mort par ses sorts (`wh_main_spell_death_*`), pas par le type d'unité.
-- **Journal `USED` corrigé** : une unité tenue par un contrôleur/IA voit toutes ses capacités « indisponibles » ; seuls les passages à `active` comptent maintenant.
-- Les seigneurs (Karl Franz) restent sur l'ancien système (pris par l'IA du jeu, souvent « the AI cast nothing »). L'utilisateur a dit de les laisser pour l'instant.
+- **Table de lores** `LORES` (Mort, Cieux, Vie) avec un seul exécuteur `run_lore_plans` ; chaque lore a sa table de sorts, son ordre,
+  ses règles de cible (`death_target`, `life_target`, `heavens_target`) et un drapeau de config (`death_logic`, `life_logic`, `heavens_logic`)
+  plus `*_dry_run`. Le lanceur est détecté par l'un de ses sorts (`caster_lore(uid)`), n'est jamais confié à l'IA du jeu
+  (`S.plan_casters`). Fonction commune `plan_from(spells, order, target_fn, u, snap, winds, hold_mana)`.
+- **Sorcier de la Vie / de jade** (`wh_dlc05_emp_cha_wizard_life_*`) : Shield of Thorns (unité non-personnage la plus précieuse au corps à corps,
+  ≤150 m, pas deux fois la même unité pendant `lock`), The Dwellers Below (grosse unité ≥25 soldats **immobile ou au corps à corps dans un
+  attroupement** d'au moins `aoe_cluster_min` = 2 unités, alliés touchés acceptés), Awakening of the Wood (sorcier isolé : aucun allié à
+  50 m et un ennemi à ≤30 m qui l'attaque), Regrowth (allié ≤30 % de vie). Ordre : Thorns > Dwellers > Awakening > Regrowth. Pas de réserve de mana.
+- **Sorcier céleste** (`wh_main_emp_cha_wizard_heavens_*`) : ordre actuel **Chain Lightning** (unité non-personnage ≥15 soldats, largeur
+  `ordered_width()` ≤25 m, aucun allié à ≤30 m) > **Comet of Casandora** (grosse unité immobile ou au corps à corps, préférence à celle qui a le
+  plus d'unités autour, pas de contrainte d'alliés) > **Curse of the Midnight Wind** (« souffle de minuit », unité ennemie avec le plus d'unités
+  ennemies **au corps à corps** à ≤`heavens_curse_radius` 25 m, au moins `heavens_curse_min_units` 2). Thunderbolt et Wind Blast ont été
+  **retirés** à la demande de l'utilisateur (ils vidaient le mana). Harmonic Convergence n'est jamais lancé.
+  `heavens_hold_mana = true` : si un sort mieux classé a une cible mais que le mana manque, les moins chers attendent. **Non vérifié en jeu** :
+  on ne sait pas si `CanCurrentlyPerform` devient faux quand le mana manque, donc l'état « prêt mais mana insuffisant » est reconstitué avec
+  `sp.cd` et `C.attempt` (voir `plan_from`).
+- **Bilan des sorts** : `fx_record` / `check_effects` / `fx_summary` (lignes `RESULT`, totaux dans `cast summary` et `cast stopped`).
+  Les mesures mélangent l'effet du sort et celui du combat ; Shield of Thorns/Regrowth ne sont pas lisibles ainsi (« health gained » négatif sans sens).
+- **Journal de forces** : `strength at start` / `strength at end` (début/fin de bataille).
+- **Bug d'horloge corrigé** : le script de sorts dédupliquait ses deux timers avec `os.clock()` (temps réel) ; à vitesse de jeu accélérée il
+  tournait à ~1/3 de vitesse et tous ses délais étaient allongés. `C.now` suit maintenant `proactive_command.state.now` (secondes de bataille).
+  Les anciens journaux (avant ce correctif) ne sont pas comparables.
 
-`CHANGELOG.md` section « Unreleased » décrit tout ça ; `AGENTS.md` a une note sur le plantage d'horloge.
+Script principal `mod_src/script/battle/mod/proactive_command.lua` :
+- **La cavalerie qui se bat ne fuit pas** : `cavalry_evade_melee_memory` (10 s) et `cavalry_evade_min_enemy` (15 m) dans `evade_cavalry`
+  (aussi pour les tireurs montés et les sorciers montés). Plus aucun `EVADE` à ≤15 m dans les derniers journaux.
 
-## Erreurs rencontrées et leçons
+Commits depuis la PR (du plus ancien au plus récent) : `d6a9dcd` Vie, `7e524e6` Cieux, `667d901` bilan des sorts, `1662929` cavalerie + Comète/Dwellers,
+`e77293f` Thunderbolt/Comète immobiles + forces, `79f3b82` horloge, `9765dfc` Cieux sans Thunderbolt/Wind Blast + Curse + réserve de mana.
 
-1. **Push 403** au début (app GitHub non installée) : résolu par l'utilisateur, la branche est poussée.
-2. **Config utilisateur** (`proactive_command_config.lua`, racine du jeu) : `default_mode_units = "off"` ignorait les troupes ; `ai_trigger_range = 100` dans son
-   fichier écrasait le défaut ; un journal affichait `auto engage: false`. Config actuelle conseillée : `auto_engage = true`, `auto_cast = true`,
-   `default_mode_units = "full"`, `default_mode_characters = "full"`, `ai_trigger_range = 50`, `ai_defend_radius = 60`.
-3. **Charges dans le vide** des épéistes : rayon `ai_defend_radius` 120 (> déclencheur) ; ramené à 60 dans sa config, problème disparu.
-4. **Fuite des tireurs trop faible** : seuil de vitesse 10 % (3,3 vs 3,0) rejeté à cause de l'arrondi, puis fuite inutile avec peu d'avance (rattrapés sans tirer) →
-   seuil relevé à 25 %, fenêtre de tir 12 s, plafond 80 m ; décision réévaluée à chaque tick (avant : 10 s de pause, charge à 19 m déjà trop tard).
-5. **Plantage d'horloge** (`TRACE: bm:time_elapsed_ms() stopped returning a number (got function)`, mod mort pour le reste de la bataille) juste après l'introduction
-   de `how:find(...)` (méthode de chaîne) sur le tick modèle. Supprimé, plus revu depuis (toutes les batailles suivantes OK). Cause non prouvée. **Règle : pas de
-   `str:method()`, utiliser des booléens** (noté dans AGENTS.md). Cause connue du projet : du code d'aide à la décision mal placé sur le tick modèle.
-6. **Faux `USED`** en rafale (voir plus haut) : corrigé.
-7. **Pièges des tests** : un ennemi à moins de 50 m déclenche le transfert à l'IA avant la logique testée (placer à >50 m) ; les scénarios sont du Lua dans des
-   docstrings Python (pas d'interpolation Python) ; le mock fixe `wavering = false` (l'affecter après `add_unit`) ; ajouter les types d'unités à
-   `test/test_catalog.lua` si leur catégorie compte.
+## Résultats mesurés (même départ, une seule bataille par cas, anciennes versions avant le correctif d'horloge pour Cieux/Vie/Mort)
 
-## Vérifié en jeu (journaux de l'utilisateur)
+| Cas | Soldats à la fin (début 287, 316 sans sorcier avec une cavalerie ajoutée pour égaliser la valeur d'armée) | Ennemis visibles | Durée |
+|---|---|---|---|
+| Mort | 198 (−89) | 12 | 467 s |
+| Vie | 108 (−179) | 31 | 577 s |
+| Cieux | 69 (−218) | 21 | 1041 s |
+| Sans sorcier | 40 (−276) | 34 | 708 s |
 
-OK : déclencheur 50 m, transfert/rendu des troupes de mêlée, arrêt de poursuite, évitement de charge (cavalerie, sorcier monté), abri/maintien des tireurs,
-sorcier de la Mort : 7 ordres `DEATH PLAN` sur 7 suivis du `USED` du même sort.
-Jamais vu en jeu : la cavalerie qui défend des tireurs (`SHELTER CAVALRY`), le repositionnement réel des tireurs sans ligne de tir (seulement « no better spot found »).
+Tous gagnent en tuant ~1110-1130 ennemis ; la différence est dans les pertes. Le Mort ressort devant (ses malus semblent compter plus que ses dégâts
+directs), mais une bataille par cas ne suffit pas : à refaire au moins deux fois avec la version actuelle. Problème trouvé chez les Cieux : Chain Lightning
+(le meilleur sort : 60 → 30-33 soldats par lancer) n'a été lancé qu'une fois dans la bataille parce que Wind Blast/Thunderbolt dépensaient le mana
+dès 5-6 ; Thunderbolt a presque toujours raté. C'est ce que corrige la dernière version (à vérifier avec un nouveau journal : combien de lancers de
+Chain Lightning/Comète/Curse).
 
-## Prochaine tâche : un autre sorcier (autre lore)
+Les Vents de Magie sont communs à toute l'armée : l'utilisateur se limite à **un sorcier par bataille**, pas de coordination multi-sorciers.
 
-L'utilisateur choisira la lore ; il donnera une liste de priorités (quels sorts, dans quel ordre, quelle cible : seigneur/héros, grosse unité, unité en mêlée, faible moral,
-allié, quels sorts exclure). Proposition de méthode : lui envoyer d'abord la liste des sorts de la lore tirée de `mod_src/script/proactive_command/pc_catalog.lua`
-(nom, type `ty`/`ai`, portée `rng`, mana, recharge `cd`), puis généraliser le code actuel : la table `DEATH` et `death_plan`/`death_target` du script de sorts
-deviennent une table de lores (détection par un sort de la lore, ordre de priorité, règles de cible par sort, réserve de mana), en gardant le sorcier hors de l'IA
-du jeu (`S.plan_casters`). Attention aux sorts de soutien (cible alliée : `tf`/`ts`) et de zone avec tir ami (`ff = true`) : prévoir qui est visé et ne jamais toucher les alliés.
+## Pièges et leçons (à garder)
+
+- Pas de `str:method()` sur le tick modèle (voir AGENTS.md). Le script de sorts lit les capacités côté UI (`C.ab`) et ne fait que des appels
+  de contrôleur côté modèle. Le mock refuse les mélanges.
+- Pièges de test : un ennemi à moins de 50 m déclenche le transfert à l'IA avant la logique testée (placer à >50 m ou l'approcher après
+  `M.advance(2)`) ; le mock lit `hp` (pas `hp_frac`), `width` est lu par `ordered_width()` (affecter après `add_unit`) ; `can()` du mock
+  inclut le mana ; les scénarios sont du Lua dans des docstrings Python ; ajouter les types d'unités à `test/test_catalog.lua` si leur catégorie compte.
+- Pour envoyer un fichier : `SendUserFile` avec un JSON propre (un envoi a échoué une fois sur un JSON mal formé, le renvoyer).
+
+## Prochaines tâches
+
+1. **Prêtre guerrier** (Empire, `wh_main_emp_cha_warrior_priest_0/_1/_2`) : liste des capacités déjà donnée à l'utilisateur, **il doit encore
+   donner ses priorités**. Capacités sans mana, centrées sur le prêtre (portée 0, pas de cible à choisir : il faut choisir le *moment*) :
+   Hammer of Sigmar `wh_main_spell_bound_hammer_of_sigmar` (augment de zone, cd 60, durée 25), Soulfire `wh_main_spell_bound_soulfire`
+   (bombardement centré sur lui, rayon 18, **tir ami**, cd 90), versions « Grand » `wh_dlc04_spell_bound_hammer_of_sigmar_upgraded` /
+   `wh_dlc04_spell_bound_soulfire_upgraded`. Possibles prières `wh3_cp1_character_abilities_{magic,offense,protection}_prayer` (Arcane Hymn,
+   Mantra of Righteousness, Mantra of Invigoration ; non confirmées pour ce prêtre). Demander : quand lancer (nombre d'ennemis proches,
+   prêtre au corps à corps ou non, alliés autour), dans quel ordre. Le mécanisme `LORES` ne suffit peut-être pas tel quel (pas de cible, pas de mana) :
+   adapter (`perform_special_ability(key, unité)` sur lui-même ?) et vérifier avec le journal.
+2. Confirmer en jeu la réserve de mana des Cieux et le nouveau Curse (nouveau journal), puis éventuellement ajouter une réserve équivalente pour
+   The Dwellers Below (Vie).
+3. Les seigneurs (Karl Franz) restent sur l'ancien système (« the AI cast nothing » fréquent) : l'utilisateur a dit de les laisser pour l'instant.
+4. Idées non faites : `SHELTER CAVALRY` a été vu une fois en jeu (cavalerie qui charge le chargeur des tireurs), mais l'utilisateur a signalé une charge où les cavaliers ne sont pas venus aider ; le message « went idle right after its unit was handed back (was the order
+   lost?) » apparaît souvent pour la cavalerie, cause non étudiée.
