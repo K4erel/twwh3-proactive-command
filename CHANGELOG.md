@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Enemy artillery dodge** (`dodge_artillery = true`): an idle unit that enemy artillery is aiming at steps 25 m sideways,
+  out of the landing spot (the side with fewer friends next to it), at most once every 15 s. The flight time of the
+  shot is not in the game data, so every shot at an idle unit is answered.
 - **Elspeth** (`elspeth_logic = true`): on a horse or dragon the mod itself charges her at enemies within 50 m (never
   given to the game AI, not pulled back), on foot like a wizard. Death spells as before. Death's Timekeeper (it damages one enemy and heals
   her) on the best enemy unit fighting within 100 m that still has half its health. Darkwalker when she is in melee.

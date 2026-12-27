@@ -116,6 +116,9 @@ local DEFAULTS = {
     hunter_engage_range = 75,         -- ...only a lord / hero within this distance (m): never alone across the field
     hunter_retreat_trigger = 35,      -- ...a charger this close (m) counts
     hunter_retreat_distance = 40,     -- ...he flees this far (m)
+    dodge_artillery = true,           -- an idle unit that enemy artillery is aiming at steps sideways, out of the landing spot
+    dodge_artillery_distance = 25,    -- ...this many metres (m)
+    dodge_artillery_gap = 15,         -- ...at most once per this many seconds per unit
     shelter_missiles = true,          -- a missile unit that an enemy is about to charge is moved behind an idle
                                       -- friendly melee unit within shelter_range metres (or, if there is none
                                       -- and the unit is faster than the charger, pulled back out of reach)
@@ -1441,6 +1444,62 @@ local function hunt(snap)
     end
 end
 
+-- Enemy artillery: a unit that is aimed at and idle steps sideways, out of the landing spot. The flight time of the
+-- ball is not in the game data the mod reads, so every shot at an idle unit is answered (with a cooldown).
+local function is_artillery_enemy(e)
+    return (e.stats and (e.stats.cat == "artillery" or e.stats.c == "art_fld")) or false
+end
+
+local function dodge_artillery(snap)
+    if cfg.dodge_artillery == false then return end
+    local D = cfg.dodge_artillery_distance or 25
+    for _, pa in ipairs(snap.player_armies) do
+        for _, u in ipairs(pa.units) do
+            local st = unit_state(u.uid)
+            if not st.ai and not HOLDS[u.uid] and unit_mode(u, st) ~= "off" and u.idle
+                and not u.moving and not u.melee and not u.routing and not u.shattered and not u.guard
+                and not claimed_by_other_mod(u) and S.now >= (st.next_issue or 0)
+                and S.now - (st.dodge_at or -100) >= (cfg.dodge_artillery_gap or 15) then
+                local shooter, sd
+                for _, e in ipairs(snap.enemies) do
+                    if is_artillery_enemy(e) and e.target_uid == u.uid and not e.routing and not e.shattered then
+                        local d = dist(u, e)
+                        if d <= math.max(e.missile_range or 0, 150) + 20 and (not sd or d < sd) then shooter, sd = e, d end
+                    end
+                end
+                if shooter then
+                    -- sideways, to the side with fewer friends next to the landing spot
+                    local d = math.max(sd, 1)
+                    local px, pz = -(u.z - shooter.z) / d, (u.x - shooter.x) / d
+                    local best, bcount
+                    for _, side in ipairs({ 1, -1 }) do
+                        local x, z = u.x + px * D * side, u.z + pz * D * side
+                        local n = 0
+                        for _, f in ipairs(pa.units) do
+                            if f.uid ~= u.uid and dist_xz(f.x, f.z, x, z) < 15 then n = n + 1 end
+                        end
+                        if not bcount or n < bcount then best, bcount = { x = x, z = z }, n end
+                    end
+                    st.dodge_at = S.now
+                    local ok, err = pcall(function()
+                        local uc = get_uc(u, st)
+                        local y = try(function() return u.unit:position():get_y() end) or 0
+                        uc:goto_location_angle_width(vec(best.x, y, best.z), try(u.unit.ordered_bearing, u.unit) or 0,
+                            try(u.unit.ordered_width, u.unit) or 2, true)
+                    end)
+                    st.engaged_at = S.now
+                    if ok then
+                        schedule_release(st, 1)
+                        log(1, "DODGE %s: shot at by %s (%d m) -> stepped %d m aside", u.type, shooter.type, sd, D)
+                    else
+                        log(1, "DODGE FAILED %s: %s", u.type, tostring(err))
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function run_ai_engagement(snap)
     local n = 0
     local range = cfg.ai_trigger_range or 0
@@ -1497,6 +1556,7 @@ local function run_engagement(snap)
         ai_manage(snap)
         stop_chasing(snap)
         shelter_missiles(snap)
+        dodge_artillery(snap)
         evade_cavalry(snap)
         reposition_missiles(snap)
         hunt(snap)

@@ -60,6 +60,7 @@ C.units["wh_main_emp_cha_karl_franz_1"] = {a=100,c="com",cat="war_beast",cb=90,h
 C.units["wh_main_emp_inf_swordsmen"] = {a=30,c="inf_mel",cat="inf_melee",cb=8,hp=8280,ma=32,mcp=400,md=32,men=120,rcp=0,spd=3.2}
 C.units["wh_main_emp_inf_spearmen_0"] = {a=30,al=15,c="inf_mel",cat="inf_melee",cb=4,hp=8280,ma=20,mcp=325,md=34,men=120,rcp=0,spd=3}
 C.units["wh_main_emp_inf_crossbowmen"] = {a=20,c="inf_mis",cat="inf_ranged",cb=4,hp=6210,ma=14,mcp=100,md=17,men=90,rcp=400,spd=3.3}
+C.units["wh_main_emp_art_great_cannon"] = {a=20,c="art_fld",cat="artillery",cb=5,hp=2464,ma=10,mcp=80,md=6,men=2,rcp=720,spd=2.8}
 C.units["wh_main_emp_inf_handgunners"] = {a=30,c="inf_mis",cat="inf_ranged",cb=4,hp=6000,ma=20,mcp=150,md=12,men=120,rcp=600,spd=3.3}
 C.units["wh_main_emp_cav_reiksguard"] = {a=120,c="cav_shk",cat="cavalry",cb=62,hp=6480,lg=true,ma=34,mcp=1150,md=31,men=60,rcp=0,spd=7.8}
 C.units["wh3_main_kho_inf_chaos_warriors_0"] = {a=110,c="inf_mel",cat="inf_melee",cb=10,hp=9000,ma=36,mcp=800,md=39,men=100,rcp=0,spd=3.2}

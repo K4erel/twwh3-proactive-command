@@ -1172,6 +1172,25 @@ def mounted_elspeth_fights_and_uses_her_abilities():
 
 
 @scenario
+def idle_unit_steps_aside_from_enemy_artillery():
+    """
+    write_config('engage_mode = "ai"')
+    local g = M.add_unit(P, { name = "guns", type = "wh_main_emp_inf_greatswords", men = 90, x = 0, z = 0, speed = 3.0 })
+    local art = M.add_unit(E, { name = "cannon", type = "wh_main_emp_art_great_cannon", men = 2, x = 0, z = 150, missile_range = 200 })
+    art.target = g
+    setup_done()
+    M.advance(25)
+    local r = {}
+    for _, x in ipairs(M.events) do if x.kind == "restore_move" and x.by == "guns" then r[#r + 1] = x end end
+    expect(#r >= 1, "an idle unit aimed at by artillery moves")
+    expect(math.abs(r[1].z - g.z) < 3 and math.abs(math.abs(r[1].x - g.x) - 25) < 1, "25 m sideways, got x " .. tostring(r[1].x))
+    expect(#r == 1 or r[2].t - r[1].t >= 15, "at most once per 15 s")
+    local log = io.open("proactive_command_log.txt"):read("*a")
+    expect(log:find("DODGE", 1, true) and not log:find("DODGE FAILED", 1, true), "logged, no errors")
+    """
+
+
+@scenario
 def witch_hunter_charges_lords_and_stands_or_flees():
     """
     write_config('engage_mode = "ai"')
